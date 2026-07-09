@@ -41,7 +41,7 @@
 # - Retrospective appends its action items to action_items; sprint-status surfaces open ones
 
 generated: 2026-07-02
-last_updated: 2026-07-08
+last_updated: 2026-07-09
 
 project: RouteIn
 project_key: NOKEY
@@ -67,7 +67,7 @@ development_status:
   epic-3-retrospective: done
   epic-4: in-progress
   4-1-vue-semaine-et-export: done
-  4-2-moteur-de-suggestion: in-review
+  4-2-moteur-de-suggestion: done
   4-3-securite-et-sauvegarde: backlog
   4-4-integration-pwa-et-hors-ligne: backlog
   4-5-recuperation-base-de-donnees-corrompue: backlog

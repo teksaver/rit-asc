@@ -105,3 +105,6 @@
 ## Deferred from: code review round 4 (2026-07-08) 4-1-vue-semaine-et-export
 
 - Tâches orphelines invisibles si leur `plannedDayId` pointe vers un `PlannedDay` supprimé [src/components/WeekView.jsx, src/components/PlanningView.jsx] — pré-existant, systémique : `performDuplicate` (`PlanningView.jsx`) peut supprimer un `PlannedDay` sans réaffecter/nettoyer les tâches qui le référencent. `WeekView` ne scope ses tâches qu'aux `plannedDayId` des `PlannedDay` actuellement existants pour la semaine, donc une tâche orpheline disparaît silencieusement de la vue (sans apparaître dans la section « sans plage horaire », qui ne couvre que les `timeBlockId` orphelins d'un `plannedDay` existant). Recoupe l'action item ouverte de la rétro Epic 3 : « Résorber les orphelins plannedDayId (réaffecter/nettoyer les tâches à la suppression d'un PlannedDay) avant de démarrer 4.1 » (sprint-status.yaml).
+
+## Deferred from: code review of 4-2-moteur-de-suggestion.md (2026-07-08)
+- Condition d'affichage du bouton (divergence spec vs BDD) — à voir avec la chef!

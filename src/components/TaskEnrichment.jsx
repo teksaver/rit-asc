@@ -1,15 +1,10 @@
 import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db'
+import { PRIORITY_OPTIONS } from '../constants/priority'
 import './TaskEnrichment.css'
 
 const PASTEL_PALETTE = ['#FDE68A', '#BFDBFE', '#FBCFE8', '#C7D2FE', '#BBF7D0', '#FED7AA']
-
-export const PRIORITY_OPTIONS = [
-  { value: 'must', label: 'Non négociable' },
-  { value: 'should', label: 'Reportable' },
-  { value: 'could', label: 'Vraiment pas obligé' },
-]
 
 export function TaskEnrichment({ task }) {
   const [newCategoryName, setNewCategoryName] = useState('')

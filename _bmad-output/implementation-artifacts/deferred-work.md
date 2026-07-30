@@ -108,3 +108,6 @@
 
 ## Deferred from: code review of 4-2-moteur-de-suggestion.md (2026-07-08)
 - Condition d'affichage du bouton (divergence spec vs BDD) — à voir avec la chef!
+
+## Deferred from: code review (patch round) of 5-1-navigation-temporelle-s-4.md (2026-07-30)
+- Transition CSS inopérante sur `.week-view__export` [src/components/WeekView.css] — pré-existant depuis la story 4.1 : `transition: background 0.2s ease` alors que le `:hover` change `filter: brightness(0.92)`, pas `background` — la propriété transitionnée ne correspond à rien de réellement animé, donc le survol du bouton « Exporter » reste instantané. Le même bug venait d'être corrigé sur `.week-view__nav-button`/`.week-view__today-button` dans ce round (transition retargetée sur `filter`), ce qui rend l'incohérence visuelle plus visible juste à côté, mais `.week-view__export` lui-même n'est pas touché par cette story.

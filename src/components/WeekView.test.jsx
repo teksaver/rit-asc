@@ -185,4 +185,185 @@ describe('WeekView', () => {
     const mondayCell = taskEl.closest('li.week-view__day')
     expect(within(mondayCell).getByText('Lundi 06/07')).toBeInTheDocument()
   })
+
+  describe('Navigation temporelle (Story 5.1)', () => {
+    it('désactive « Semaine précédente » et « Aujourd\'hui » sur la semaine courante', async () => {
+      render(<WeekView />)
+
+      const previousButton = await screen.findByRole('button', { name: /semaine précédente/i })
+      const nextButton = screen.getByRole('button', { name: /semaine suivante/i })
+      const todayButton = screen.getByRole('button', { name: /aujourd'hui/i })
+
+      expect(previousButton).toBeDisabled()
+      expect(nextButton).not.toBeDisabled()
+      expect(todayButton).toBeDisabled()
+    })
+
+    it('calcule la semaine suivante à l’affichage sans écrire en base (AD-2)', async () => {
+      render(<WeekView />)
+      await screen.findByRole('heading', { name: 'Semaine du 06/07 au 12/07' })
+      const countBefore = await db.plannedDays.count()
+
+      fireEvent.click(screen.getByRole('button', { name: /semaine suivante/i }))
+
+      expect(
+        await screen.findByRole('heading', { name: 'Semaine du 13/07 au 19/07' }),
+      ).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /semaine précédente/i })).not.toBeDisabled()
+      expect(await db.plannedDays.count()).toBe(countBefore)
+      // Un jour sans PlannedDay reste vide : aucune génération automatique.
+      expect(await screen.findByText(/aucune journée.*planifiée cette semaine/i)).toBeInTheDocument()
+    })
+
+    it('bloque la navigation au-delà de S+4', async () => {
+      render(<WeekView />)
+      await screen.findByRole('heading', { name: 'Semaine du 06/07 au 12/07' })
+      const nextButton = screen.getByRole('button', { name: /semaine suivante/i })
+
+      fireEvent.click(nextButton)
+      fireEvent.click(nextButton)
+      fireEvent.click(nextButton)
+      fireEvent.click(nextButton)
+
+      expect(
+        await screen.findByRole('heading', { name: 'Semaine du 03/08 au 09/08' }),
+      ).toBeInTheDocument()
+      expect(nextButton).toBeDisabled()
+
+      fireEvent.click(nextButton)
+      expect(screen.getByRole('heading', { name: 'Semaine du 03/08 au 09/08' })).toBeInTheDocument()
+    })
+
+    it('empêche de remonter avant la semaine courante même en cliquant après désactivation', async () => {
+      render(<WeekView />)
+      const previousButton = await screen.findByRole('button', { name: /semaine précédente/i })
+
+      fireEvent.click(previousButton)
+
+      expect(screen.getByRole('heading', { name: 'Semaine du 06/07 au 12/07' })).toBeInTheDocument()
+    })
+
+    it('un clic sur « Aujourd\'hui » déjà désactivé n\'a aucun effet, y compris sur la navigation suivante', async () => {
+      render(<WeekView />)
+      const todayButton = await screen.findByRole('button', { name: /aujourd'hui/i })
+      const nextButton = screen.getByRole('button', { name: /semaine suivante/i })
+
+      // Sur la semaine courante, le bouton est désactivé : un clic direct (jsdom
+      // ne bloque pas nativement les boutons disabled comme un vrai navigateur)
+      // ne doit ni changer la semaine affichée ni laisser un état résiduel qui
+      // perturberait la navigation suivante.
+      fireEvent.click(todayButton)
+      expect(screen.getByRole('heading', { name: 'Semaine du 06/07 au 12/07' })).toBeInTheDocument()
+
+      nextButton.focus()
+      fireEvent.click(nextButton)
+
+      expect(
+        await screen.findByRole('heading', { name: 'Semaine du 13/07 au 19/07' }),
+      ).toBeInTheDocument()
+      // Le focus doit rester sur « Semaine suivante » (encore actif), pas être
+      // rapatrié sur l'en-tête à cause d'un état de désactivation resté « collé ».
+      expect(nextButton).toHaveFocus()
+    })
+
+    it('revient à la semaine courante via le bouton « Aujourd\'hui »', async () => {
+      render(<WeekView />)
+      await screen.findByRole('heading', { name: 'Semaine du 06/07 au 12/07' })
+
+      fireEvent.click(screen.getByRole('button', { name: /semaine suivante/i }))
+      await screen.findByRole('heading', { name: 'Semaine du 13/07 au 19/07' })
+
+      fireEvent.click(screen.getByRole('button', { name: /aujourd'hui/i }))
+
+      expect(
+        await screen.findByRole('heading', { name: 'Semaine du 06/07 au 12/07' }),
+      ).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /semaine précédente/i })).toBeDisabled()
+    })
+
+    it('imprime la semaine actuellement affichée après navigation', async () => {
+      const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {})
+      render(<WeekView />)
+
+      const exportButton = await screen.findByRole('button', { name: /exporter/i })
+      await waitFor(() => expect(exportButton).not.toBeDisabled())
+
+      fireEvent.click(screen.getByRole('button', { name: /semaine suivante/i }))
+      expect(
+        await screen.findByRole('heading', { name: 'Semaine du 13/07 au 19/07' }),
+      ).toBeInTheDocument()
+
+      fireEvent.click(exportButton)
+
+      expect(printSpy).toHaveBeenCalledTimes(1)
+      expect(screen.getByRole('heading', { name: 'Semaine du 13/07 au 19/07' })).toBeInTheDocument()
+    })
+
+    it('déplace le focus sur l\'en-tête quand « Aujourd\'hui » devient désactivé', async () => {
+      render(<WeekView />)
+      await screen.findByRole('heading', { name: 'Semaine du 06/07 au 12/07' })
+
+      fireEvent.click(screen.getByRole('button', { name: /semaine suivante/i }))
+      const todayButton = await screen.findByRole('button', { name: /aujourd'hui/i })
+      todayButton.focus()
+
+      fireEvent.click(todayButton)
+
+      const heading = await screen.findByRole('heading', { name: 'Semaine du 06/07 au 12/07' })
+      expect(heading).toHaveFocus()
+    })
+
+    it('déplace le focus sur l\'en-tête quand « Semaine précédente » redevient désactivé', async () => {
+      render(<WeekView />)
+      await screen.findByRole('heading', { name: 'Semaine du 06/07 au 12/07' })
+
+      fireEvent.click(screen.getByRole('button', { name: /semaine suivante/i }))
+      const previousButton = await screen.findByRole('button', { name: /semaine précédente/i })
+      previousButton.focus()
+
+      fireEvent.click(previousButton)
+
+      const heading = await screen.findByRole('heading', { name: 'Semaine du 06/07 au 12/07' })
+      expect(heading).toHaveFocus()
+      expect(previousButton).toBeDisabled()
+    })
+
+    it('déplace le focus sur l\'en-tête quand « Semaine suivante » atteint S+4', async () => {
+      render(<WeekView />)
+      await screen.findByRole('heading', { name: 'Semaine du 06/07 au 12/07' })
+      const nextButton = screen.getByRole('button', { name: /semaine suivante/i })
+      nextButton.focus()
+
+      fireEvent.click(nextButton)
+      fireEvent.click(nextButton)
+      fireEvent.click(nextButton)
+      fireEvent.click(nextButton)
+
+      const heading = await screen.findByRole('heading', { name: 'Semaine du 03/08 au 09/08' })
+      expect(heading).toHaveFocus()
+      expect(nextButton).toBeDisabled()
+    })
+
+    it('actualise la borne « aujourd\'hui » au passage de minuit (poste laissé ouvert)', async () => {
+      vi.useFakeTimers()
+      vi.setSystemTime(new Date('2026-07-12T23:59:58'))
+
+      render(<WeekView />)
+      await vi.waitFor(() =>
+        expect(screen.getByRole('heading', { name: 'Semaine du 06/07 au 12/07' })).toBeInTheDocument(),
+      )
+      expect(screen.getByRole('button', { name: /semaine précédente/i })).toBeDisabled()
+
+      // Minuit passe : la semaine du 06/07 au 12/07 devient une semaine passée
+      // (invariant amnésie bienveillante), « Semaine précédente » doit donc
+      // rester joignable via le bouton « Aujourd'hui » de la nouvelle semaine.
+      await vi.advanceTimersByTimeAsync(10_000)
+
+      await vi.waitFor(() =>
+        expect(screen.getByRole('button', { name: /semaine précédente/i })).not.toBeDisabled(),
+      )
+
+      vi.useRealTimers()
+    })
+  })
 })

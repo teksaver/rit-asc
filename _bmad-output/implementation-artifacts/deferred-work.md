@@ -30,6 +30,15 @@
 
 - Confusion visuelle entre la case "terminer la tâche" (`task-card__checkbox`, le grand cercle à gauche du titre) et les cases de checklist juste en dessous [`src/components/TaskCard.jsx`, `src/components/TaskCard.css`] — repéré en testant manuellement l'Epic 1 : plusieurs tâches ont été marquées `completed` par erreur (clic sur le mauvais cercle), les faisant disparaître instantanément et irréversiblement de la liste "Dépôt" (pas de vue "terminé", pas d'annulation). Pas une perte de données (la tâche reste en base, juste plus affichée), mais un vrai risque UX tant que les deux cases ne sont pas plus distinctes visuellement ou que l'action n'a pas de filet de rattrapage.
 
+## Deferred from: code review of spec-4-4-corrections-findings-revue.md (2026-08-02)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-4-4-corrections-findings-revue.md`
+  summary: `index.html` manque les meta tags iOS `apple-mobile-web-app-capable` / `apple-mobile-web-app-title` pour un mode standalone fiable via "Ajouter à l'écran d'accueil".
+  evidence: Gap pré-existant, non introduit par ce fix (qui n'a ajouté que l'`apple-touch-icon`) ; validation fiable nécessite un test réel sur iOS Safari, hors de portée d'une correction automatisée.
+- source_spec: `_bmad-output/implementation-artifacts/spec-4-4-corrections-findings-revue.md`
+  summary: Aucun `README.md` à la racine du projet ne référence `DEV_NOTES.md` — un nouveau contributeur peut ne jamais le découvrir.
+  evidence: Gap pré-existant (aucun README n'existait avant ce fix) ; créer un README complet dépasse le périmètre de "appliquer les findings pertinents de la 4.4".
+
 ## Deferred from: code review of 2-1-creation-de-modeles-de-journees-et-plages-horaires (2026-07-04)
 
 - Implémentation PWA différée [`ARCHITECTURE-SPINE.md`]

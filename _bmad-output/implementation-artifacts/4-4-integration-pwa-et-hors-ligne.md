@@ -2,14 +2,14 @@
 epic: 4
 story: 4
 id: 4.4
-status: review
+status: done
 title: Intégration PWA et Hors-ligne
 baseline_commit: 6148f0178d93a9b39156290dfa666a271bb6882f
 ---
 
 # Story 4.4 : Intégration PWA et Hors-ligne
 
-**Status:** review
+**Status:** done
 **Epic:** 4 (Vue d'Ensemble, Suggestions et Sauvegardes)
 
 ## 📖 Story Requirements (Foundation)
@@ -125,6 +125,7 @@ Rappel des principes de design :
 
 - 2026-08-02 : Implémentation complète de la story 4.4 — intégration `vite-plugin-pwa` (manifest + service worker Workbox), icônes PWA (standard + maskable), build/tests/lint validés, vérification manuelle hors-ligne effectuée via `npm run preview`. Statut → `review`.
 - 2026-08-02 : Traitement des findings de revue — 3 corrections appliquées (Apple Touch icon, contrainte de version `~1.3.0`, `DEV_NOTES.md`), 2 findings rejetés avec justification (précache déjà couvert sans doublon, lien manifest déjà auto-injecté au build). Voir `Review Findings` ci-dessus pour le détail.
+- 2026-08-02 : Statut → `done`. Build/tests/lint validés, findings de revue traités.
 
 ### Review Findings
 - [x] **[Rejected]** [Review][Patch] Workbox precache exclusions — Workbox precache excludes font, image, and data file extensions in vite.config.js `globPatterns`. Ajouter les extensions pertinentes (ico, png, svg, woff, woff2). — **Rejeté** : les icônes/manifest sont déjà précachés automatiquement via `manifest.icons` + `includeAssets` (confirmé dans `dist/sw.js` : 9 entrées incluant `favicon.svg`, les 3 icônes PWA et `manifest.webmanifest`). Ajouter ces extensions à `globPatterns` réintroduirait les doublons de précache que le Debug Log documente avoir corrigés (14 → 9 entrées). Aucun fichier `.ico` ni `woff`/`woff2` n'existe dans le projet (police système uniquement).

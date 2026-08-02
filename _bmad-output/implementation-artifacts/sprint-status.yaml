@@ -45,7 +45,7 @@
 # - Retrospective appends its action items to action_items; sprint-status surfaces open ones
 
 generated: 2026-07-02
-last_updated: 2026-08-02 (Story 4.4 → review)
+last_updated: 2026-08-02 (Story 4.4 → done)
 
 project: RouteIn
 project_key: NOKEY
@@ -80,7 +80,7 @@ development_status:
   4-1-vue-semaine-et-export: done
   4-2-moteur-de-suggestion: done
   4-3-securite-et-sauvegarde: done               # Round 2 de revue (Blind Hunter + Edge Case Hunter) traité, patchs appliqués, vérifié manuellement
-  4-4-integration-pwa-et-hors-ligne: review
+  4-4-integration-pwa-et-hors-ligne: done
   4-5-recuperation-base-corrompue: done        # livrée sans fichier de story
   4-6-deploiement-continu-ci-cd: done          # livrée sans fichier de story
   4-7-fiabilisation-des-ecritures: backlog     # story non rédigée — dissolution en DoD recommandée

@@ -45,7 +45,7 @@
 # - Retrospective appends its action items to action_items; sprint-status surfaces open ones
 
 generated: 2026-07-02
-last_updated: 2026-08-02 (Story 4.4 → done)
+last_updated: 2026-08-02 (Story 4.7 → review)
 
 project: RouteIn
 project_key: NOKEY
@@ -83,7 +83,7 @@ development_status:
   4-4-integration-pwa-et-hors-ligne: done
   4-5-recuperation-base-corrompue: done        # livrée sans fichier de story
   4-6-deploiement-continu-ci-cd: done          # livrée sans fichier de story
-  4-7-fiabilisation-des-ecritures: backlog     # story non rédigée — dissolution en DoD recommandée
+  4-7-fiabilisation-des-ecritures: review
   epic-4-retrospective: optional
 
   # ── Epic 5 : Refonte de la Planification (Issues #4 & #5) ───────────────────

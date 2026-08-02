@@ -1,14 +1,27 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { db, UNASSIGNED_PLANNED_DAY_ID } from '../db'
 import './ProgressiveInput.css'
 
 export function ProgressiveInput() {
   const [value, setValue] = useState('')
   const [error, setError] = useState(null)
+  const [isBusy, setIsBusy] = useState(false)
   const inputRef = useRef(null)
+  // Mirrors isBusy synchronously: the state read in handleKeyDown is captured
+  // at last render and can't be trusted to reflect an isBusy flip that happened
+  // moments (not renders) ago on very fast repeated Enter presses.
+  const isBusyRef = useRef(false)
+
+  // Runs after React has actually removed the `disabled` attribute from the
+  // DOM. Calling focus() directly in the .finally() below is too early: the
+  // browser blurs a focused input the instant it becomes disabled, and that
+  // commit hasn't happened yet at that point in the microtask.
+  useEffect(() => {
+    if (!isBusy) inputRef.current?.focus()
+  }, [isBusy])
 
   const handleKeyDown = (event) => {
-    if (event.key !== 'Enter') return
+    if (event.key !== 'Enter' || isBusyRef.current) return
 
     const title = value.trim()
     if (!title) return
@@ -23,7 +36,8 @@ export function ProgressiveInput() {
 
     setError(null)
     setValue('')
-    inputRef.current?.focus()
+    isBusyRef.current = true
+    setIsBusy(true)
 
     db.tasks
       .add({
@@ -40,7 +54,10 @@ export function ProgressiveInput() {
       .catch(() => {
         setValue((current) => current || title)
         setError("La tâche n'a pas pu être enregistrée. Réessayez.")
-        inputRef.current?.focus()
+      })
+      .finally(() => {
+        isBusyRef.current = false
+        setIsBusy(false)
       })
   }
 
@@ -57,6 +74,7 @@ export function ProgressiveInput() {
           setError(null)
         }}
         onKeyDown={handleKeyDown}
+        disabled={isBusy}
         autoFocus
         aria-label="Nouvelle tâche"
       />

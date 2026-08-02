@@ -95,6 +95,13 @@
   border-color: var(--color-accent);
 }
 
+.configuration-view__input:disabled,
+.configuration-view__field input:disabled,
+.configuration-view__field select:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 .configuration-view__field {
   display: flex;
   flex-direction: column;

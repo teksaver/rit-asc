@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db'
 import { exportBackup, importDatabase, INVALID_FILE_MSG as BACKUP_INVALID_FILE_MSG } from '../services/backupService'
@@ -65,6 +65,28 @@ export function ConfigurationView() {
   const [pendingRestoreFile, setPendingRestoreFile] = useState(null)
   const restoreInputRef = useRef(null)
   const restoreDialogRef = useRef(null)
+  const dayTemplateNameInputRef = useRef(null)
+  const hasSubmittedTemplateRef = useRef(false)
+  const blockStartInputRef = useRef(null)
+  const hasSubmittedBlockRef = useRef(false)
+
+  // Same fix as ProgressiveInput/TaskEnrichment: now that these fields are
+  // actually disabled during submission, a real browser blurs them the
+  // instant that happens, and refocusing directly in the .finally() below is
+  // too early (that commit hasn't landed in the DOM yet). Gated on a "has
+  // submitted" ref so mounting/selecting a day template doesn't itself steal
+  // focus.
+  useEffect(() => {
+    if (!isSubmittingTemplate && hasSubmittedTemplateRef.current) {
+      dayTemplateNameInputRef.current?.focus()
+    }
+  }, [isSubmittingTemplate])
+
+  useEffect(() => {
+    if (!isSubmittingBlock && hasSubmittedBlockRef.current) {
+      blockStartInputRef.current?.focus()
+    }
+  }, [isSubmittingBlock])
 
   const dayTemplates = useLiveQuery(() => db.dayTemplates.toArray(), [], [])
   const categories = useLiveQuery(() => db.categories.toArray(), [], [])
@@ -105,6 +127,7 @@ export function ConfigurationView() {
     }
 
     setIsSubmittingTemplate(true)
+    hasSubmittedTemplateRef.current = true
     setTemplateErrorMsg('')
     try {
       const id = crypto.randomUUID()
@@ -145,6 +168,7 @@ export function ConfigurationView() {
     }
 
     setIsSubmittingBlock(true)
+    hasSubmittedBlockRef.current = true
     setBlockErrorMsg('')
     try {
       await db.timeBlocks.add({
@@ -283,12 +307,14 @@ export function ConfigurationView() {
           onSubmit={createDayTemplate}
         >
           <input
+            ref={dayTemplateNameInputRef}
             type="text"
             className="configuration-view__input"
             placeholder="Nouvelle journée type…"
             aria-label="Nom de la journée type"
             value={newDayTemplateName}
             maxLength={50}
+            disabled={isSubmittingTemplate}
             onChange={(event) => setNewDayTemplateName(event.target.value)}
           />
           <button type="submit" className="configuration-view__submit" disabled={isSubmittingTemplate}>
@@ -339,8 +365,10 @@ export function ConfigurationView() {
             <label className="configuration-view__field">
               Début
               <input
+                ref={blockStartInputRef}
                 type="time"
                 value={newBlockStart}
+                disabled={isSubmittingBlock}
                 onChange={(event) => setNewBlockStart(event.target.value)}
               />
             </label>
@@ -349,6 +377,7 @@ export function ConfigurationView() {
               <input
                 type="time"
                 value={newBlockEnd}
+                disabled={isSubmittingBlock}
                 onChange={(event) => setNewBlockEnd(event.target.value)}
               />
             </label>
@@ -356,6 +385,7 @@ export function ConfigurationView() {
               Catégorie
               <select
                 value={newBlockCategoryId}
+                disabled={isSubmittingBlock}
                 onChange={(event) => setNewBlockCategoryId(event.target.value)}
               >
                 <option value="">Choisir…</option>

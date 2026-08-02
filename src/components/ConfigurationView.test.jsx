@@ -144,6 +144,110 @@ describe('ConfigurationView', () => {
     expect(blocks).toHaveLength(1)
   })
 
+  it('disables the day template name input while a day template is being created', async () => {
+    const addSpy = vi.spyOn(db.dayTemplates, 'add')
+    let resolveAdd
+    addSpy.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveAdd = resolve
+        }),
+    )
+
+    render(<ConfigurationView />)
+
+    const input = screen.getByLabelText('Nom de la journée type')
+    fireEvent.change(input, { target: { value: 'Télétravail' } })
+    fireEvent.submit(input.closest('form'))
+
+    expect(input).toBeDisabled()
+
+    resolveAdd()
+    await waitFor(() => expect(input).not.toBeDisabled())
+  })
+
+  it('re-enables the day template name input when creation fails', async () => {
+    const addSpy = vi.spyOn(db.dayTemplates, 'add').mockRejectedValueOnce(new Error('boom'))
+
+    render(<ConfigurationView />)
+
+    const input = screen.getByLabelText('Nom de la journée type')
+    fireEvent.change(input, { target: { value: 'Télétravail' } })
+    fireEvent.submit(input.closest('form'))
+
+    expect(
+      await screen.findByText('Impossible de créer ce modèle de journée.'),
+    ).toBeInTheDocument()
+    expect(input).not.toBeDisabled()
+
+    addSpy.mockRestore()
+  })
+
+  it('disables the time block inputs and category select while a time block is being added', async () => {
+    const dayTemplateId = crypto.randomUUID()
+    await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+    const categoryId = crypto.randomUUID()
+    await db.categories.add({ id: categoryId, name: 'Travail', color: '#BFDBFE' })
+
+    const addSpy = vi.spyOn(db.timeBlocks, 'add')
+    let resolveAdd
+    addSpy.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveAdd = resolve
+        }),
+    )
+
+    render(<ConfigurationView />)
+
+    fireEvent.click(await screen.findByRole('option', { name: 'Télétravail' }))
+
+    const startInput = screen.getByLabelText('Début')
+    const endInput = screen.getByLabelText('Fin')
+    const categorySelect = screen.getByLabelText('Catégorie')
+    fireEvent.change(startInput, { target: { value: '09:00' } })
+    fireEvent.change(endInput, { target: { value: '12:00' } })
+    fireEvent.change(categorySelect, { target: { value: categoryId } })
+    fireEvent.submit(categorySelect.closest('form'))
+
+    expect(startInput).toBeDisabled()
+    expect(endInput).toBeDisabled()
+    expect(categorySelect).toBeDisabled()
+
+    resolveAdd()
+    await waitFor(() => expect(startInput).not.toBeDisabled())
+  })
+
+  it('re-enables the time block inputs and category select when adding the block fails', async () => {
+    const dayTemplateId = crypto.randomUUID()
+    await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+    const categoryId = crypto.randomUUID()
+    await db.categories.add({ id: categoryId, name: 'Travail', color: '#BFDBFE' })
+
+    const addSpy = vi.spyOn(db.timeBlocks, 'add').mockRejectedValueOnce(new Error('boom'))
+
+    render(<ConfigurationView />)
+
+    fireEvent.click(await screen.findByRole('option', { name: 'Télétravail' }))
+
+    const startInput = screen.getByLabelText('Début')
+    const endInput = screen.getByLabelText('Fin')
+    const categorySelect = screen.getByLabelText('Catégorie')
+    fireEvent.change(startInput, { target: { value: '09:00' } })
+    fireEvent.change(endInput, { target: { value: '12:00' } })
+    fireEvent.change(categorySelect, { target: { value: categoryId } })
+    fireEvent.submit(categorySelect.closest('form'))
+
+    expect(
+      await screen.findByText("Impossible d'ajouter cette plage horaire."),
+    ).toBeInTheDocument()
+    expect(startInput).not.toBeDisabled()
+    expect(endInput).not.toBeDisabled()
+    expect(categorySelect).not.toBeDisabled()
+
+    addSpy.mockRestore()
+  })
+
   it('rejects a time block that overlaps an existing one', async () => {
     const dayTemplateId = crypto.randomUUID()
     await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })

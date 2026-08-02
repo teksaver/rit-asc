@@ -7,6 +7,11 @@ const UUID_V4_REGEX =
 describe('db', () => {
   beforeEach(async () => {
     await db.tasks.clear()
+    // categories/dayTemplates now carry a &name unique index (Story 4.7): tests
+    // across this file reuse fixed names like "Travail" or "Télétravail", so
+    // leftovers from a prior test would collide with a fresh add() here.
+    await db.categories.clear()
+    await db.dayTemplates.clear()
   })
 
   it('exposes a tasks table with the expected schema fields', async () => {
@@ -40,8 +45,6 @@ describe('db', () => {
   })
 
   it('exposes a categories table with UUID v4 ids, a name, and a color', async () => {
-    await db.categories.clear()
-
     const id = crypto.randomUUID()
     await db.categories.add({ id, name: 'Maison', color: '#FDE68A' })
 
@@ -73,8 +76,6 @@ describe('db', () => {
   })
 
   it('exposes a dayTemplates table with UUID v4 ids and a name', async () => {
-    await db.dayTemplates.clear()
-
     const id = crypto.randomUUID()
     await db.dayTemplates.add({ id, name: 'Télétravail' })
 
@@ -85,7 +86,6 @@ describe('db', () => {
   })
 
   it('exposes a timeBlocks table linked to a dayTemplate and a category', async () => {
-    await db.dayTemplates.clear()
     await db.timeBlocks.clear()
 
     const dayTemplateId = crypto.randomUUID()
@@ -116,7 +116,6 @@ describe('db', () => {
   })
 
   it('lets a task reference a timeBlock via timeBlockId', async () => {
-    await db.dayTemplates.clear()
     await db.timeBlocks.clear()
 
     const dayTemplateId = crypto.randomUUID()
@@ -150,7 +149,6 @@ describe('db', () => {
   })
 
   it('exposes a plannedDays table linked to a dayTemplate for a given date', async () => {
-    await db.dayTemplates.clear()
     await db.plannedDays.clear()
 
     const dayTemplateId = crypto.randomUUID()
@@ -170,7 +168,6 @@ describe('db', () => {
   })
 
   it('rejects a second plannedDay for a date that is already planned', async () => {
-    await db.dayTemplates.clear()
     await db.plannedDays.clear()
 
     const dayTemplateId = crypto.randomUUID()

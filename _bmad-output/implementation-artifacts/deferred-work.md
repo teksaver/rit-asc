@@ -131,3 +131,30 @@
 - Aucune indication visible en amont du type de fichier accepté (.json) ou de la limite de taille (50 Mo) avant la sélection d'un fichier [src/components/ConfigurationView.jsx] — l'utilisateur ne le découvre qu'après un rejet
 - Absence de garde contre les mises à jour d'état après démontage pendant une opération asynchrone en cours [src/components/ConfigurationView.jsx] — pré-existant et systémique : aucun des gestionnaires async du fichier (templates, plages horaires, sauvegarde) ne vérifie que le composant est toujours monté ; un `useIsMounted` partagé serait une décision d'architecture dépassant le cadre de cette story
 - Aucun test ne simule un échec de `db.import()` lui-même après que `peakImportFile` a réussi (distinct de l'échec du nettoyage des tables obsolètes, désormais couvert) [src/services/backupService.js] — construire un fichier de sauvegarde qui passe la vérification de métadonnées mais échoue à l'import réel nécessiterait de corrompre le contenu d'une manière non triviale/fragile, vu le niveau de tolérance déjà élevé des `IMPORT_OPTIONS`
+
+## Deferred from: code review of 4-7-fiabilisation-des-ecritures.md (2026-08-02)
+
+- Casse de l"index unique (Maison vs maison) via concurrence — deferred, pre-existing
+- Nettoyage incomplet des doublons par sensibilité à la casse — deferred, pre-existing
+- Destruction silencieuse des métadonnées lors de la fusion — deferred, pre-existing
+- Mises à jour d"état sur des composants démontés (.finally) — deferred, pre-existing
+- Mocking inefficace dans les tests de double soumission — deferred, pre-existing
+- Tâche supprimée concurremment ignorée — deferred, pre-existing
+
+## Deferred from: code review round 2 (Blind Hunter + Edge Case Hunter) of 4-7-fiabilisation-des-ecritures.md (2026-08-02)
+
+- source_spec: `_bmad-output/implementation-artifacts/4-7-fiabilisation-des-ecritures.md`
+  summary: `TaskEnrichment.createAndAssignCategory` guards against double-submit with a plain `isSubmittingCategory` state read (`if (isSubmittingCategory) return`) instead of a synchronous ref, unlike `ProgressiveInput`'s `isBusyRef`.
+  evidence: Pre-existing (the guard line predates this patch pass, which only added the focus-restoration effect next to it) and explicitly out of scope for the originally-scoped finding, which named only `ProgressiveInput.jsx`. Empirically, reverting `ProgressiveInput`'s ref-based guard back to a plain state read still passes its "mitraillette" regression test, because RTL's `fireEvent` flushes React's commit synchronously between calls — the same applies here, so the gap is real only against event dispatch patterns that bypass React's per-event synchronous flush, not reachable via normal keyboard/touch/RTL-`fireEvent` interaction.
+- source_spec: `_bmad-output/implementation-artifacts/4-7-fiabilisation-des-ecritures.md`
+  summary: No timeout or cancellation exists around `isBusy`/`isSubmitting*` states in `ProgressiveInput.jsx`, `TaskEnrichment.jsx`, or `ConfigurationView.jsx` — a hung Dexie write leaves the affected input(s) disabled indefinitely with no way for the user to retry or cancel.
+  evidence: Pre-existing (the busy-state pattern itself predates this patch pass; this round only added ref-based guards and focus restoration on top of it). Realistic trigger is narrow (e.g. a blocked cross-tab version-change transaction) but the failure mode — a permanently frozen input — is severe enough to track.
+- source_spec: `_bmad-output/implementation-artifacts/4-7-fiabilisation-des-ecritures.md`
+  summary: Disabling an input during a pending write gives no accessible signal (`aria-busy`, live region, visible "en cours…" text) explaining the unavailability to assistive-tech users, across `ProgressiveInput.jsx`, `TaskEnrichment.jsx`, and `ConfigurationView.jsx`.
+  evidence: Real gap, but establishing an `aria-busy`/announcement convention is an app-wide a11y pattern decision, not a trivial patch scoped to this story's 5 named findings.
+- source_spec: `_bmad-output/implementation-artifacts/4-7-fiabilisation-des-ecritures.md`
+  summary: `mergeDuplicatesByName`'s `referencingFields` lists (`src/db.js`) are hardcoded per call site with nothing enforcing they stay exhaustive as the schema evolves — a future foreign key into `categories`/`dayTemplates` not added to the list would silently produce dangling references after a merge.
+  evidence: Pre-existing design from the original story implementation (this patch pass only changed how referencing rows are looked up — indexed `.where().anyOf()` instead of a full-table scan — not the caller-supplied field lists themselves). A schema-introspection-based fix would be a real refactor, not a trivial patch.
+- source_spec: `_bmad-output/implementation-artifacts/4-7-fiabilisation-des-ecritures.md`
+  summary: `ConfigurationView`'s `isSubmittingBlock`/`isSubmittingTemplate` state is a single flag for the whole component rather than scoped per selected day template — switching to a different day template while a previous time-block submission is still in flight shows the newly-selected template's fields as disabled (and later re-enables them) for a request that was never theirs.
+  evidence: Pre-existing scoping gap (the button was already wrongly disabled in this scenario before this story); this patch pass widened its visible surface by also disabling the input/select fields (finding 5), but fixing the root cause needs scoping submission state per day-template id, which is a larger state-ownership change than a trivial patch.

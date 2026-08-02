@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db'
 import { PRIORITY_OPTIONS } from '../constants/priority'
@@ -10,7 +10,21 @@ export function TaskEnrichment({ task }) {
   const [newCategoryName, setNewCategoryName] = useState('')
   const [newChecklistText, setNewChecklistText] = useState('')
   const [errorMsg, setErrorMsg] = useState('')
+  const [isSubmittingCategory, setIsSubmittingCategory] = useState(false)
   const categories = useLiveQuery(() => db.categories.toArray(), [], [])
+  const newCategoryInputRef = useRef(null)
+  const hasSubmittedCategoryRef = useRef(false)
+
+  // Same fix as ProgressiveInput: refocus only once React has actually
+  // removed `disabled` from the DOM, not synchronously in the .finally()
+  // below (the browser blurs a disabled input, and that commit hasn't
+  // landed yet at that point in the microtask). Skipped on mount — only a
+  // real submission (tracked via the ref) should steal focus back.
+  useEffect(() => {
+    if (!isSubmittingCategory && hasSubmittedCategoryRef.current) {
+      newCategoryInputRef.current?.focus()
+    }
+  }, [isSubmittingCategory])
 
   const selectedPriority = task.priority ?? 'could'
 
@@ -30,6 +44,7 @@ export function TaskEnrichment({ task }) {
 
   const createAndAssignCategory = async (event) => {
     event.preventDefault()
+    if (isSubmittingCategory) return
     const name = newCategoryName.trim()
     if (!name) {
       setErrorMsg('')
@@ -37,6 +52,8 @@ export function TaskEnrichment({ task }) {
     }
 
     setErrorMsg('')
+    setIsSubmittingCategory(true)
+    hasSubmittedCategoryRef.current = true
     try {
       await db.transaction('rw', db.categories, db.tasks, async () => {
         let categoryId
@@ -59,6 +76,8 @@ export function TaskEnrichment({ task }) {
     } catch (err) {
       console.error(err)
       setErrorMsg("Erreur lors de la création de la catégorie.")
+    } finally {
+      setIsSubmittingCategory(false)
     }
   }
 
@@ -135,15 +154,19 @@ export function TaskEnrichment({ task }) {
           onPointerUp={(event) => event.stopPropagation()}
         >
           <input
+            ref={newCategoryInputRef}
             id="new-category-input"
             type="text"
             className="task-enrichment__new-category"
             placeholder="Nouvelle catégorie…"
             value={newCategoryName}
             maxLength={50}
+            disabled={isSubmittingCategory}
             onChange={(event) => setNewCategoryName(event.target.value)}
           />
-          <button type="submit" className="task-enrichment__submit">Ajouter</button>
+          <button type="submit" className="task-enrichment__submit" disabled={isSubmittingCategory}>
+            Ajouter
+          </button>
         </form>
       </div>
 

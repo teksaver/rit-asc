@@ -98,6 +98,84 @@ db.version(8)
       })
   })
 
+// categories.name and dayTemplates.name become UNIQUE in v10 (below), so a
+// double-submit that slips past the UI's isBusy guard is still rejected at
+// the schema level. As with plannedDays.date in v6/v7, the dedupe must run in
+// the version BEFORE the one adding the constraint, and — unlike plannedDays —
+// removed duplicates are referenced elsewhere (tasks.categoryId,
+// timeBlocks.categoryId/dayTemplateId, plannedDays.dayTemplateId), so every
+// reference to a merged-away row is repointed to the surviving row first to
+// avoid creating orphans.
+// Known, deferred limitations (see deferred-work.md): the survivor among
+// same-name duplicates is whichever row toArray() returns first (primary-key
+// order, not creation time), so the loser's other fields (e.g. a category's
+// color) are dropped arbitrarily; and matching is an exact string match, so
+// pre-existing case-only duplicates ("Travail" vs "travail") are not merged.
+function mergeDuplicatesByName(tx, table, referencingFields) {
+  return tx
+    .table(table)
+    .toArray()
+    .then(async (rows) => {
+      const survivorIdByName = new Map()
+      const duplicateToSurvivor = new Map()
+      for (const row of rows) {
+        if (!survivorIdByName.has(row.name)) {
+          survivorIdByName.set(row.name, row.id)
+        } else {
+          duplicateToSurvivor.set(row.id, survivorIdByName.get(row.name))
+        }
+      }
+      if (duplicateToSurvivor.size === 0) return
+
+      // .where(refField).anyOf(duplicateIds) uses the index on refField to
+      // touch only the rows that actually reference a merged-away row,
+      // instead of a full-table .toCollection().modify() scan — the latter
+      // is O(table size) even though duplicates (and their referrers) are
+      // normally a handful of rows at most.
+      const duplicateIds = [...duplicateToSurvivor.keys()]
+      for (const [refTable, refField] of referencingFields) {
+        await tx
+          .table(refTable)
+          .where(refField)
+          .anyOf(duplicateIds)
+          .modify((record) => {
+            record[refField] = duplicateToSurvivor.get(record[refField])
+          })
+      }
+
+      await tx.table(table).bulkDelete(duplicateIds)
+    })
+}
+
+db.version(9)
+  .stores({
+    tasks:
+      'id, title, status, createdAt, category, priority, categoryId, plannedDayId, timeBlockId, [status+plannedDayId]',
+    categories: 'id, name',
+    dayTemplates: 'id, name',
+    timeBlocks: 'id, dayTemplateId, categoryId, startTime, endTime',
+    plannedDays: 'id, &date, dayTemplateId',
+  })
+  .upgrade(async (tx) => {
+    await mergeDuplicatesByName(tx, 'categories', [
+      ['tasks', 'categoryId'],
+      ['timeBlocks', 'categoryId'],
+    ])
+    await mergeDuplicatesByName(tx, 'dayTemplates', [
+      ['timeBlocks', 'dayTemplateId'],
+      ['plannedDays', 'dayTemplateId'],
+    ])
+  })
+
+db.version(10).stores({
+  tasks:
+    'id, title, status, createdAt, category, priority, categoryId, plannedDayId, timeBlockId, [status+plannedDayId]',
+  categories: 'id, &name',
+  dayTemplates: 'id, &name',
+  timeBlocks: 'id, dayTemplateId, categoryId, startTime, endTime',
+  plannedDays: 'id, &date, dayTemplateId',
+})
+
 // Last-resort recovery for a database that cannot be opened (e.g. a corrupted
 // store or a migration that aborted). Deletes the local database and reloads so
 // it is recreated from scratch at the current schema version. Data is lost, but

@@ -1,11 +1,24 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
-import { db } from '../db'
+import { ChevronLeft, ChevronRight, X } from 'lucide-react'
+import { db, UNASSIGNED_PLANNED_DAY_ID } from '../db'
+import { useMediaQuery } from '../hooks/useMediaQuery'
 import { useTodayISO } from '../hooks/useTodayISO'
 import { addDays, getWeekRange, parseISODate } from '../services/weekRange'
+import { TaskCard } from './TaskCard'
 import { TaskListItem } from './TaskListItem'
 import './WeekView.css'
+
+// Clé composite `${plannedDayId}::${timeBlockId}` posée sur chaque cible de
+// dépose (jour et bloc). Nécessaire car les blocs appartiennent à un
+// dayTemplate, pas à un jour précis : le même `timeBlockId` peut apparaître
+// plusieurs fois dans la semaine (même modèle utilisé sur plusieurs jours).
+// Le suffixe vide (`${plannedDayId}::`) désigne une dépose sur le jour lui-même
+// (pas de plage horaire précise) ; `closest('[data-time-block]')` remonte au
+// jour uniquement quand la dépose n'a touché aucun bloc imbriqué.
+function dropKeyFor(plannedDayId, timeBlockId = '') {
+  return `${plannedDayId}::${timeBlockId}`
+}
 
 const WEEKDAY_FORMATTER = new Intl.DateTimeFormat('fr-FR', { weekday: 'long' })
 const DAY_MONTH_FORMATTER = new Intl.DateTimeFormat('fr-FR', { day: '2-digit', month: '2-digit' })
@@ -33,6 +46,9 @@ export function WeekView() {
   // passe pendant que l'utilisateur regarde « aujourd'hui », les bornes
   // avancent sans que la semaine affichée ne bouge d'elle-même.
   const todayISO = useTodayISO()
+  // Un seul rendu du Dépôt à la fois (panneau desktop OU tiroir mobile) :
+  // jamais les deux, pour ne pas dupliquer les id de <select> de TaskCard.
+  const isDesktopDepot = useMediaQuery('(min-width: 720px)')
   const currentMondayISO = getWeekRange(todayISO).mondayISO
   const maxMondayISO = addDays(currentMondayISO, MAX_WEEKS_FORWARD * 7)
 
@@ -62,6 +78,13 @@ export function WeekView() {
   const todayButtonRef = useRef(null)
   const lastActiveElementRef = useRef(null)
   const previousBoundsRef = useRef({ isCurrentWeek, isMaxWeek })
+  const depotDialogRef = useRef(null)
+
+  // Dépôt (Story 5.2) : affectation d'une tâche à un jour/plage de la semaine
+  // affichée, par glisser-déposer ou via le sélecteur accessible de TaskCard.
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [errorMsg, setErrorMsg] = useState('')
+  const [hoveredDropKey, setHoveredDropKey] = useState(null)
 
   // Le clamp vit à l'intérieur du updater fonctionnel (relit `previous`, pas la
   // fermeture de rendu) : deux clics qui s'exécutent avant qu'un re-rendu ne
@@ -115,6 +138,36 @@ export function WeekView() {
       ? []
       : db.tasks.where('plannedDayId').anyOf(plannedDayIds).toArray()
   }, [plannedDays])
+  const inboxTasks = useLiveQuery(
+    () => db.tasks.where('[status+plannedDayId]').equals(['inbox', UNASSIGNED_PLANNED_DAY_ID]).toArray(),
+    [],
+    [],
+  )
+
+  const sortedInboxTasks = useMemo(
+    () =>
+      [...inboxTasks].sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0)),
+    [inboxTasks],
+  )
+
+  const assignTask = async (taskId, dropKey) => {
+    if (isSubmitting || !dropKey) return
+    const [plannedDayId, timeBlockId] = dropKey.split('::')
+    if (!plannedDayId) return
+    setIsSubmitting(true)
+    setErrorMsg('')
+    try {
+      await db.tasks.update(taskId, { plannedDayId, timeBlockId: timeBlockId || null })
+    } catch (err) {
+      console.error(err)
+      setErrorMsg("Impossible d'affecter cette tâche pour le moment.")
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  const openDepot = () => depotDialogRef.current?.showModal()
+  const closeDepot = () => depotDialogRef.current?.close()
 
   const isLoading =
     plannedDays === undefined ||
@@ -143,6 +196,41 @@ export function WeekView() {
   }, {})
 
   const hasAnyPlannedDay = (plannedDays ?? []).length > 0
+
+  // Alternative accessible au glisser-déposer (clavier/lecteur d'écran) :
+  // toutes les plages de la semaine affichée, tous jours confondus.
+  const assignOptions = dates.flatMap((date) => {
+    const plannedDay = plannedDaysByDate[date]
+    if (!plannedDay) return []
+    return [...(timeBlocks ?? [])]
+      .filter((block) => block.dayTemplateId === plannedDay.dayTemplateId)
+      .sort(sortByStartTime)
+      .map((block) => ({
+        id: dropKeyFor(plannedDay.id, block.id),
+        label: `${formatDayLabel(date)} · ${block.startTime} – ${block.endTime}`,
+      }))
+  })
+
+  const depotList =
+    sortedInboxTasks.length === 0 ? (
+      <p className="week-view__no-task">Aucune tâche à affecter pour le moment.</p>
+    ) : (
+      <ul className="week-view__depot-list">
+        {sortedInboxTasks.map((task) => (
+          <TaskCard
+            key={task.id}
+            task={task}
+            categoriesMap={categoriesById}
+            draggable={hasAnyPlannedDay}
+            onDrop={assignTask}
+            onDragOver={setHoveredDropKey}
+            assignOptions={assignOptions}
+            onAssign={assignTask}
+            disabled={isSubmitting}
+          />
+        ))}
+      </ul>
+    )
 
   return (
     <div className="week-view">
@@ -194,6 +282,12 @@ export function WeekView() {
         </div>
       </div>
 
+      {errorMsg && (
+        <div className="week-view__error" role="alert">
+          {errorMsg}
+        </div>
+      )}
+
       {isLoading && (
         <p className="week-view__loading" aria-live="polite">
           Chargement de votre semaine…
@@ -208,77 +302,117 @@ export function WeekView() {
         </p>
       )}
 
-      {!isLoading && (
-        <ol className="week-view__days">
-          {dates.map((date) => {
-            const plannedDay = plannedDaysByDate[date]
-            const template = plannedDay ? dayTemplatesById[plannedDay.dayTemplateId] : null
-            const dayBlocks = plannedDay
-              ? [...timeBlocks]
-                  .filter((block) => block.dayTemplateId === plannedDay.dayTemplateId)
-                  .sort(sortByStartTime)
-              : []
-            const dayTasks = plannedDay ? (tasksByPlannedDayId[plannedDay.id] ?? []) : []
-            const dayBlockIds = new Set(dayBlocks.map((block) => block.id))
-            const orphanTasks = dayTasks.filter((task) => !dayBlockIds.has(task.timeBlockId))
+      <div className="week-view__body">
+        {!isLoading && (
+          <ol className="week-view__days">
+            {dates.map((date) => {
+              const plannedDay = plannedDaysByDate[date]
+              const template = plannedDay ? dayTemplatesById[plannedDay.dayTemplateId] : null
+              const dayBlocks = plannedDay
+                ? [...timeBlocks]
+                    .filter((block) => block.dayTemplateId === plannedDay.dayTemplateId)
+                    .sort(sortByStartTime)
+                : []
+              const dayTasks = plannedDay ? (tasksByPlannedDayId[plannedDay.id] ?? []) : []
+              const dayBlockIds = new Set(dayBlocks.map((block) => block.id))
+              const orphanTasks = dayTasks.filter((task) => !dayBlockIds.has(task.timeBlockId))
+              const dayDropKey = plannedDay ? dropKeyFor(plannedDay.id) : undefined
+              const isDayDropTarget = Boolean(plannedDay) && hoveredDropKey === dayDropKey
 
-            return (
-              <li key={date} className="week-view__day">
-                <h3 className="week-view__day-label">{formatDayLabel(date)}</h3>
+              return (
+                <li
+                  key={date}
+                  className={`week-view__day${isDayDropTarget ? ' week-view__day--drag-over' : ''}`}
+                  data-time-block={dayDropKey}
+                >
+                  <h3 className="week-view__day-label">{formatDayLabel(date)}</h3>
 
-                {!plannedDay && <p className="week-view__day-empty">Aucune journée planifiée</p>}
+                  {!plannedDay && <p className="week-view__day-empty">Aucune journée planifiée</p>}
 
-                {plannedDay && (
-                  <div className="week-view__day-body">
-                    <p className="week-view__day-template">
-                      {template ? template.name : 'Modèle supprimé'}
-                    </p>
-                    {dayBlocks.length === 0 ? (
-                      <p className="week-view__day-empty">Aucune plage horaire</p>
-                    ) : (
-                      <ul className="week-view__blocks">
-                        {dayBlocks.map((block) => {
-                          const category = categoriesById[block.categoryId]
-                          const blockTasks = dayTasks.filter((task) => task.timeBlockId === block.id)
-                          return (
-                            <li key={block.id} className="week-view__block">
-                              <div className="week-view__block-header">
-                                <span className="week-view__block-time">
-                                  {block.startTime} – {block.endTime}
-                                </span>
-                                {category && (
-                                  <span className="week-view__block-category">{category.name}</span>
+                  {plannedDay && (
+                    <div className="week-view__day-body">
+                      <p className="week-view__day-template">
+                        {template ? template.name : 'Modèle supprimé'}
+                      </p>
+                      {dayBlocks.length === 0 ? (
+                        <p className="week-view__day-empty">Aucune plage horaire</p>
+                      ) : (
+                        <ul className="week-view__blocks">
+                          {dayBlocks.map((block) => {
+                            const category = categoriesById[block.categoryId]
+                            const blockTasks = dayTasks.filter((task) => task.timeBlockId === block.id)
+                            const blockDropKey = dropKeyFor(plannedDay.id, block.id)
+                            const isBlockDropTarget = hoveredDropKey === blockDropKey
+                            return (
+                              <li
+                                key={block.id}
+                                className={`week-view__block${
+                                  isBlockDropTarget ? ' week-view__block--drag-over' : ''
+                                }`}
+                                data-time-block={blockDropKey}
+                              >
+                                <div className="week-view__block-header">
+                                  <span className="week-view__block-time">
+                                    {block.startTime} – {block.endTime}
+                                  </span>
+                                  {category && (
+                                    <span className="week-view__block-category">{category.name}</span>
+                                  )}
+                                </div>
+                                {blockTasks.length > 0 && (
+                                  <ul className="week-view__block-tasks">
+                                    {blockTasks.map((task) => (
+                                      <TaskListItem key={task.id} task={task} />
+                                    ))}
+                                  </ul>
                                 )}
-                              </div>
-                              {blockTasks.length > 0 && (
-                                <ul className="week-view__block-tasks">
-                                  {blockTasks.map((task) => (
-                                    <TaskListItem key={task.id} task={task} />
-                                  ))}
-                                </ul>
-                              )}
-                            </li>
-                          )
-                        })}
-                      </ul>
-                    )}
-                    {orphanTasks.length > 0 && (
-                      <div className="week-view__day-orphaned">
-                        <p className="week-view__day-orphaned-heading">Tâches sans plage horaire</p>
-                        <ul className="week-view__block-tasks">
-                          {orphanTasks.map((task) => (
-                            <TaskListItem key={task.id} task={task} />
-                          ))}
+                              </li>
+                            )
+                          })}
                         </ul>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </li>
-            )
-          })}
-        </ol>
-      )}
+                      )}
+                      {orphanTasks.length > 0 && (
+                        <div className="week-view__day-orphaned">
+                          <p className="week-view__day-orphaned-heading">Tâches sans plage horaire</p>
+                          <ul className="week-view__block-tasks">
+                            {orphanTasks.map((task) => (
+                              <TaskListItem key={task.id} task={task} />
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </li>
+              )
+            })}
+          </ol>
+        )}
+
+        <aside className="week-view__depot-panel" aria-label="Dépôt">
+          <h3 className="week-view__depot-heading">Dépôt</h3>
+          {isDesktopDepot && depotList}
+        </aside>
+      </div>
+
+      <button type="button" className="week-view__depot-toggle" onClick={openDepot}>
+        Ouvrir le Dépôt{sortedInboxTasks.length > 0 ? ` (${sortedInboxTasks.length})` : ''}
+      </button>
+
+      <dialog ref={depotDialogRef} className="week-view__depot-dialog" aria-label="Dépôt">
+        <div className="week-view__depot-dialog-header">
+          <h3 className="week-view__depot-heading">Dépôt</h3>
+          <button
+            type="button"
+            className="week-view__depot-close"
+            aria-label="Fermer le Dépôt"
+            onClick={closeDepot}
+          >
+            <X size={20} aria-hidden="true" />
+          </button>
+        </div>
+        {!isDesktopDepot && depotList}
+      </dialog>
     </div>
   )
 }

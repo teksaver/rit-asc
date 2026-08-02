@@ -1,7 +1,33 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { WeekView } from './WeekView'
-import { db } from '../db'
+import { db, UNASSIGNED_PLANNED_DAY_ID } from '../db'
+
+beforeAll(() => {
+  window.HTMLElement.prototype.setPointerCapture = () => {}
+  window.HTMLElement.prototype.releasePointerCapture = () => {}
+  window.HTMLElement.prototype.hasPointerCapture = () => true
+  // jsdom doesn't implement elementFromPoint at all (throws "not a function"); the
+  // drag & drop hit-testing needs a stub, overridden per test for drop scenarios.
+  document.elementFromPoint = () => null
+})
+
+async function seedInboxTask(title) {
+  const taskId = crypto.randomUUID()
+  await db.tasks.add({
+    id: taskId,
+    title,
+    status: 'inbox',
+    createdAt: new Date().toISOString(),
+    category: null,
+    priority: null,
+    categoryId: null,
+    plannedDayId: UNASSIGNED_PLANNED_DAY_ID,
+    timeBlockId: null,
+    checklist: [],
+  })
+  return taskId
+}
 
 // Semaine de référence : mercredi 2026-07-08 → semaine du lundi 2026-07-06 au
 // dimanche 2026-07-12.
@@ -52,6 +78,7 @@ describe('WeekView', () => {
   afterEach(() => {
     vi.useRealTimers()
     vi.restoreAllMocks()
+    document.elementFromPoint = () => null
   })
 
   it('affiche les 7 jours du lundi au dimanche de la semaine courante', async () => {
@@ -364,6 +391,119 @@ describe('WeekView', () => {
       )
 
       vi.useRealTimers()
+    })
+  })
+
+  describe('Dépôt et Drag & Drop (Story 5.2)', () => {
+    it('affiche le Dépôt avec les tâches non affectées, sans dialogue bloquant', async () => {
+      await seedInboxTask('Préparer le rapport')
+
+      render(<WeekView />)
+
+      expect(await screen.findByText('Préparer le rapport')).toBeInTheDocument()
+      const dialog = document.querySelector('dialog')
+      expect(dialog.open).toBe(false)
+    })
+
+    it("gère élégamment un Dépôt vide", async () => {
+      render(<WeekView />)
+
+      expect(await screen.findByText(/dépôt est vide|aucune tâche à affecter/i)).toBeInTheDocument()
+    })
+
+    it('permet d’affecter une tâche du Dépôt à une plage horaire via le sélecteur accessible', async () => {
+      const { plannedDayId, timeBlockId } = await seedPlannedDay({
+        date: '2026-07-06',
+        templateName: 'Lundi type',
+        block: { startTime: '09:00', endTime: '10:00' },
+      })
+      const taskId = await seedInboxTask('Préparer le rapport')
+
+      render(<WeekView />)
+
+      const taskRow = (await screen.findByText('Préparer le rapport')).closest('.task-card')
+      fireEvent.change(within(taskRow).getByLabelText('Affecter à'), {
+        target: { value: `${plannedDayId}::${timeBlockId}` },
+      })
+
+      await waitFor(async () => {
+        const task = await db.tasks.get(taskId)
+        expect(task).toMatchObject({ plannedDayId, timeBlockId })
+      })
+      const blockRow = (
+        await screen.findByText(/09:00.*10:00/, { selector: '.week-view__block-time' })
+      ).closest('[data-time-block]')
+      expect(await within(blockRow).findByText('Préparer le rapport')).toBeInTheDocument()
+    })
+
+    it('permet d’affecter une tâche du Dépôt à une plage horaire via glisser-déposer', async () => {
+      const { plannedDayId, timeBlockId } = await seedPlannedDay({
+        date: '2026-07-06',
+        templateName: 'Lundi type',
+        block: { startTime: '09:00', endTime: '10:00' },
+      })
+      const taskId = await seedInboxTask('Préparer le rapport')
+
+      render(<WeekView />)
+
+      const blockRow = (
+        await screen.findByText(/09:00.*10:00/, { selector: '.week-view__block-time' })
+      ).closest('[data-time-block]')
+      document.elementFromPoint = () => blockRow
+
+      const taskCard = (await screen.findByText('Préparer le rapport')).closest('.task-card')
+      fireEvent.pointerDown(taskCard, { clientX: 0, clientY: 0, pointerId: 1, isPrimary: true })
+      fireEvent.pointerMove(taskCard, { clientX: 5, clientY: 120, pointerId: 1, isPrimary: true })
+      expect(blockRow.className).toContain('week-view__block--drag-over')
+
+      fireEvent.pointerUp(taskCard, { clientX: 5, clientY: 120, pointerId: 1, isPrimary: true })
+
+      await waitFor(async () => {
+        const task = await db.tasks.get(taskId)
+        expect(task).toMatchObject({ plannedDayId, timeBlockId })
+      })
+      expect(blockRow.className).not.toContain('week-view__block--drag-over')
+      expect(await within(blockRow).findByText('Préparer le rapport')).toBeInTheDocument()
+    })
+
+    it('permet d’affecter une tâche du Dépôt directement à un jour sans viser une plage précise', async () => {
+      const { plannedDayId } = await seedPlannedDay({
+        date: '2026-07-06',
+        templateName: 'Jour libre',
+      })
+      const taskId = await seedInboxTask('Faire une pause')
+
+      render(<WeekView />)
+
+      const dayRow = (await screen.findByText('Lundi 06/07')).closest('[data-time-block]')
+      document.elementFromPoint = () => dayRow
+
+      const taskCard = (await screen.findByText('Faire une pause')).closest('.task-card')
+      fireEvent.pointerDown(taskCard, { clientX: 0, clientY: 0, pointerId: 1, isPrimary: true })
+      fireEvent.pointerMove(taskCard, { clientX: 5, clientY: 120, pointerId: 1, isPrimary: true })
+      fireEvent.pointerUp(taskCard, { clientX: 5, clientY: 120, pointerId: 1, isPrimary: true })
+
+      await waitFor(async () => {
+        const task = await db.tasks.get(taskId)
+        expect(task).toMatchObject({ plannedDayId, timeBlockId: null })
+      })
+      expect(await within(dayRow).findByText('Tâches sans plage horaire')).toBeInTheDocument()
+    })
+
+    it('ouvre et ferme le tiroir Dépôt mobile via le bouton flottant', async () => {
+      await seedInboxTask('Préparer le rapport')
+
+      render(<WeekView />)
+      await screen.findByText('Préparer le rapport')
+
+      const dialog = document.querySelector('dialog')
+      expect(dialog.open).toBe(false)
+
+      fireEvent.click(screen.getByRole('button', { name: /ouvrir le dépôt/i }))
+      expect(dialog.open).toBe(true)
+
+      fireEvent.click(within(dialog).getByRole('button', { name: /fermer le dépôt/i }))
+      expect(dialog.open).toBe(false)
     })
   })
 })

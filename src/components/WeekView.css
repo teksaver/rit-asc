@@ -106,6 +106,20 @@
   line-height: 1.5;
 }
 
+.week-view__error {
+  color: var(--color-text-primary);
+  font-size: 13px;
+  font-weight: var(--font-weight-medium);
+}
+
+/* Mobile : le Dépôt n'occupe pas de place à côté de la grille, il s'ouvre en
+   tiroir via le bouton flottant (voir .week-view__depot-toggle/-dialog). */
+.week-view__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md);
+}
+
 /* Mobile : défilement vertical, une journée par ligne. */
 .week-view__days {
   list-style: none;
@@ -116,10 +130,44 @@
   gap: var(--spacing-md);
 }
 
-/* Tablette / Bureau : grille multi-colonnes pour la vue d'ensemble. */
+/* Panneau Dépôt desktop : masqué par défaut, réaffiché en colonne à droite de
+   la grille via .week-view__body (cf. media query 720px ci-dessous). La règle
+   `display` DOIT rester déclarée ici, avant la media query : à spécificité
+   égale, l'ordre dans la feuille tranche, et une déclaration plus bas dans le
+   fichier écraserait silencieusement le `display: flex` du desktop. */
+.week-view__depot-panel {
+  display: none;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-md);
+  background: var(--color-surface);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+  position: sticky;
+  top: var(--spacing-md);
+  max-height: calc(100vh - var(--spacing-lg));
+  overflow-y: auto;
+}
+
+/* Tablette / Bureau : grille multi-colonnes pour la vue d'ensemble, Dépôt
+   affiché côte-à-côte (au lieu du tiroir mobile). */
 @media (min-width: 720px) {
   .week-view__days {
     grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  }
+
+  .week-view__body {
+    display: grid;
+    grid-template-columns: 1fr 280px;
+    align-items: start;
+  }
+
+  .week-view__depot-panel {
+    display: flex;
+  }
+
+  .week-view__depot-toggle {
+    display: none;
   }
 }
 
@@ -224,6 +272,105 @@
   color: var(--color-text-secondary);
 }
 
+/* Cible de dépose survolée pendant un glisser-déposer (jour entier ou plage
+   précise) : même traitement visuel que TodayView pour rester cohérent. */
+.week-view__day--drag-over,
+.week-view__block--drag-over {
+  background: var(--color-muted);
+  box-shadow: inset 0 0 0 2px var(--color-accent);
+}
+
+.week-view__depot-heading {
+  margin: 0;
+  font-size: 13px;
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-secondary);
+}
+
+.week-view__depot-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.week-view__no-task {
+  margin: 0;
+  font-size: 13px;
+  color: var(--color-text-secondary);
+}
+
+/* Bouton flottant mobile ouvrant le tiroir Dépôt (masqué sur desktop, cf.
+   media query 720px ci-dessus). Cible tactile généreusement > 44x44px. */
+.week-view__depot-toggle {
+  position: fixed;
+  right: var(--spacing-md);
+  bottom: var(--spacing-md);
+  min-height: 44px;
+  padding: 0 var(--spacing-lg);
+  border: none;
+  border-radius: var(--radius-full);
+  background: var(--color-accent);
+  color: var(--color-surface);
+  font-size: 14px;
+  font-weight: var(--font-weight-medium);
+  box-shadow: var(--shadow-card);
+  cursor: pointer;
+  z-index: 10;
+}
+
+.week-view__depot-toggle:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* Tiroir mobile : <dialog> natif ancré en bas de l'écran (feuille remontante),
+   défilement interne si le Dépôt dépasse 80% de la hauteur visible. */
+.week-view__depot-dialog {
+  border: none;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  box-shadow: var(--shadow-card);
+  padding: var(--spacing-md);
+  margin: auto 0 0;
+  width: 100%;
+  max-width: 480px;
+  max-height: 80vh;
+  overflow-y: auto;
+  color: var(--color-text-primary);
+}
+
+.week-view__depot-dialog::backdrop {
+  background: var(--color-overlay);
+}
+
+.week-view__depot-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-sm);
+  margin-bottom: var(--spacing-sm);
+}
+
+.week-view__depot-close {
+  min-height: 44px;
+  min-width: 44px;
+  border: none;
+  border-radius: var(--radius-full);
+  background: var(--color-muted);
+  color: var(--color-text-primary);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.week-view__depot-close:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
 /* Impression système / export PDF : on masque la navigation applicative et le
    bouton d'export, on neutralise ombres et couleurs de fond pour un rendu papier
    propre, et on déploie la grille sur toute la largeur de la page. */
@@ -231,8 +378,15 @@
   .app__nav,
   .week-view__nav-button,
   .week-view__today-button,
-  .week-view__export {
+  .week-view__export,
+  .week-view__depot-panel,
+  .week-view__depot-toggle,
+  .week-view__depot-dialog {
     display: none;
+  }
+
+  .week-view__body {
+    display: block;
   }
 
   .week-view {

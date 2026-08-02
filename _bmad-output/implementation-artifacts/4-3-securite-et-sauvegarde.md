@@ -2,14 +2,14 @@
 epic: 4
 story: 3
 id: 4.3
-status: in-progress
+status: done
 title: Sécurité et Sauvegarde (Import/Export JSON)
-baseline_commit: 6f03ddb50ca76757c7df750718be757d8b135f14
+baseline_commit: 6f03ddb650997d44a14c2d531a1bf17dbbf8f61e
 ---
 
 # Story 4.3 : Sécurité et Sauvegarde (Import/Export JSON)
 
-**Status:** in-progress
+**Status:** done
 **Epic:** 4 (Vue d'Ensemble, Suggestions et Sauvegardes)
 
 ## 📖 Story Requirements (Foundation)
@@ -169,20 +169,111 @@ Le dernier commit (`6f03ddb`) a introduit le moteur de suggestion (Story 4.2). L
 - `src/components/ConfigurationView.css` (modifié : styles `.configuration-view__backup`, `.configuration-view__backup-actions`, `.configuration-view__success`)
 - `src/components/ConfigurationView.test.jsx` (modifié : 4 nouveaux tests)
 - `src/setupTests.js` (modifié : polyfill `URL.createObjectURL`/`revokeObjectURL` pour jsdom)
+- `src/db.js` (modifié : déplacement de l'import à effet de bord `dexie-export-import`, patch de revue)
 
 ## 📝 Change Log
 - Ajout de la sauvegarde/restauration JSON complète de la base IndexedDB via l'addon officiel `dexie-export-import` (`src/services/backupService.js`).
 - Ajout de la section UI "Sauvegarde & Restauration" dans `ConfigurationView` (boutons Sauvegarder/Restaurer, feedback succès/erreur, protection contre les doubles-clics).
 - Installation de `dexie-export-import@^4.4.0` (au lieu de `^1` prévu en story — voir Implementation Plan pour la justification de l'écart).
 ### Review Findings
-- [ ] [Review][Patch] Message de succès invisible avant le rechargement [src/components/ConfigurationView.jsx:311]
-- [ ] [Review][Patch] Risque de fusion de données : les tables absentes de la sauvegarde ne sont pas vidées [src/services/backupService.js:21]
-- [ ] [Review][Patch] Validation manquante du type et de la taille du fichier avant import [src/components/ConfigurationView.jsx:302]
-- [ ] [Review][Patch] Nom du fichier de sauvegarde sans horodatage (risque d'écrasement) [src/components/ConfigurationView.jsx:284]
-- [ ] [Review][Patch] Import à effet de bord de dexie-export-import mal placé (devrait être dans db.js) [src/services/backupService.js:1]
-- [ ] [Review][Patch] URL.revokeObjectURL non sécurisé par un bloc finally [src/components/ConfigurationView.jsx:286]
-- [ ] [Review][Patch] Tests manquants sur l'état désactivé des boutons PENDANT l'opération [src/components/ConfigurationView.test.jsx:176]
-- [ ] [Review][Patch] L'élément role="alert" est injecté dynamiquement (problème d'accessibilité) [src/components/ConfigurationView.jsx:333]
-- [ ] [Review][Patch] Déviation du pattern d'état UI : utilisation d'un objet au lieu de strings séparées [src/components/ConfigurationView.jsx:44]
+- [x] [Review][Patch] Message de succès invisible avant le rechargement [src/components/ConfigurationView.jsx:311]
+- [x] [Review][Patch] Risque de fusion de données : les tables absentes de la sauvegarde ne sont pas vidées [src/services/backupService.js:21]
+- [x] [Review][Patch] Validation manquante du type et de la taille du fichier avant import [src/components/ConfigurationView.jsx:302]
+- [x] [Review][Patch] Nom du fichier de sauvegarde sans horodatage (risque d'écrasement) [src/components/ConfigurationView.jsx:284]
+- [x] [Review][Patch] Import à effet de bord de dexie-export-import mal placé (devrait être dans db.js) [src/services/backupService.js:1]
+- [x] [Review][Patch] URL.revokeObjectURL non sécurisé par un bloc finally [src/components/ConfigurationView.jsx:286]
+- [x] [Review][Patch] Tests manquants sur l'état désactivé des boutons PENDANT l'opération [src/components/ConfigurationView.test.jsx:176]
+- [x] [Review][Patch] L'élément role="alert" est injecté dynamiquement (problème d'accessibilité) [src/components/ConfigurationView.jsx:333]
+- [x] [Review][Patch] Déviation du pattern d'état UI : utilisation d'un objet au lieu de strings séparées [src/components/ConfigurationView.jsx:44]
 - [x] [Review][Defer] Pas d'indicateur de chargement visuel (spinner) pendant l'opération [src/components/ConfigurationView.jsx:346] — deferred, pre-existing
 - [x] [Review][Defer] Absence de suivi de progression pour les bases de données volumineuses [src/services/backupService.js:15] — deferred, pre-existing
+
+### Review Patch Notes
+- **Fusion de données (finding le plus délicat) :** `db.import()` ne peut pas être englobé dans notre propre transaction Dexie pour vider atomiquement les tables absentes de la sauvegarde — `dexie-export-import` lit le Blob à travers plusieurs ticks asynchrones, ce qui casse la règle IndexedDB « une transaction ne survit pas à un macrotask » (`TransactionInactiveError` constaté en testant l'approche transactionnelle). Solution retenue : `peakImportFile(blob)` lit d'abord les métadonnées (noms de tables) sans toucher la base — si le fichier est invalide, rien n'est modifié ; puis `db.import()` s'exécute (déjà atomique en interne) ; enfin les tables locales absentes de la sauvegarde sont vidées séparément, seulement après un import réussi. Testé explicitement (`backupService.test.js` : « clears a local table that is entirely absent from the backup file »).
+- **Effet de bord déplacé :** `import 'dexie-export-import'` vit maintenant dans `src/db.js` (à côté de la création de l'instance `db`), plus dans `backupService.js`.
+- **État UI :** `backupMessage` (objet `{type, text}`) remplacé par `backupErrorMsg`/`backupSuccessMsg` (strings), aligné sur `templateErrorMsg`/`blockErrorMsg`. Le conteneur `role="alert"` de la section Sauvegarde est maintenant toujours monté (texte vide par défaut) au lieu d'être injecté/retiré du DOM.
+- **Validation fichier :** `isValidBackupFile()` rejette côté client (avant tout appel à `importDatabase`) les fichiers sans extension `.json`, de type MIME incompatible, vides, ou dépassant 50 Mo.
+- **Nom de fichier :** horodatage complet (`routein-sauvegarde-AAAA-MM-JJTHH-MM-SS.json`) au lieu de la seule date.
+- **Fuite d'URL objet :** `URL.revokeObjectURL()` déplacé dans un bloc `finally` autour de la création du lien de téléchargement.
+- **Message avant rechargement :** `window.location.reload()` différé de 1200 ms (`BACKUP_RESTORE_RELOAD_DELAY_MS`) après restauration pour laisser le message de succès visible.
+- Suite complète : 163 tests passent (`npx vitest run`), lint propre (`npx oxlint`).
+
+### Round 2 — Revue adversariale (Blind Hunter + Edge Case Hunter, agents indépendants sur le diff complet depuis `baseline_commit`)
+
+**Patchs appliqués :**
+- [x] Aucune confirmation avant une restauration destructive — ajout d'une `<dialog>` de confirmation (Confirmer/Annuler), calquée sur le pattern déjà établi dans `PlanningView.jsx` (mêmes classes CSS `__dialog*`, mêmes conventions `showModal`/`close`)
+- [x] Vérification MIME trop stricte (`file.type === 'application/json'` rejetait des sauvegardes valides sur certains OS/navigateurs) — assouplie en `/json/i.test(file.type)`
+- [x] Lien de téléchargement jamais attaché au DOM avant `.click()` (échec silencieux possible sur Firefox) — `document.body.appendChild(link)` avant le clic, `link.remove()` après
+- [x] `URL.revokeObjectURL()` appelé de façon synchrone juste après `.click()` pouvait annuler le téléchargement dans certains navigateurs — révocation différée via `setTimeout(…, 0)`, toujours dans le `finally` (pas de fuite)
+- [x] Nettoyage non-atomique des tables obsolètes : `Promise.all` → `Promise.allSettled` (une table qui échoue à se vider ne doit pas empêcher les autres) + test dédié (« throws when clearing a stale table fails… »)
+- [x] Erreurs réelles avalées sans trace côté service — `console.error(err)` ajouté dans les deux blocs `catch` de `importDatabase` (message utilisateur inchangé, volontairement générique)
+- [x] Constante de taille max dupliquée dans le test — `BACKUP_FILE_MAX_SIZE_BYTES` exportée depuis `ConfigurationView.jsx`, importée dans le test
+- [x] Message d'erreur dupliqué entre composant et service — `INVALID_FILE_MSG` exporté depuis `backupService.js`, réimporté (aliasé) dans `ConfigurationView.jsx` ; les chaînes littérales dans les tests sont conservées à dessein (un test qui importe la constante qu'il vérifie perd son pouvoir de détection)
+- [x] Aucun test sur l'échec du téléchargement (`exportBackup` qui rejette) — ajouté via `vi.spyOn`
+- [x] **Bug de test découvert en cours de route :** le premier essai du patch « stale table » espionnait `db.tasks.clear` au lieu de l'instance réellement utilisée par `db.tables.filter(...)` — Dexie crée une instance `Table` distincte pour chaque accesseur (`db.tasks` ≠ l'élément correspondant dans `db.tables`). Le mock non consommé fuyait dans le test suivant (`beforeEach` appelle aussi `db.tasks.clear()`). Corrigé en spyant sur `db.tables.find(t => t.name === 'tasks')`.
+
+**Rejetés (noise ou déjà couverts) :** "sécurité théâtrale" de la validation côté client (c'est un filtre rapide, la vraie validation est déjà en aval et testée) ; pas de cleanup du `setTimeout` de reload à l'unmount (le reload est le comportement AD-5 requis, le sauter serait un bug, pas un fix) ; pas de fallback si le reload échoue (même raison) ; triple mécanisme de masquage sur l'`<input type="file">` (`hidden`+`aria-hidden`+`tabIndex`, pré-existant, inoffensif) ; alerte vide en permanence dans le DOM « cause des annonces prématurées » (contredit la pratique WAI-ARIA APG recommandée, qui est justement le fix du round 1) ; `err.message` affiché sans fallback défensif (hypothétique — un seul point de `throw` aujourd'hui, testé) ; CSS `gap` supposant un `display` hérité (convention existante cohérente dans tout le fichier) ; collision de nom de fichier par troncature à la seconde (empêchée de fait par le verrou de concurrence `isSubmittingBackup`, AD-7).
+
+**Différés → `deferred-work.md`** (section « code review round 2… (2026-08-02) ») : absence d'avertissement visuel avant le rechargement ; chargement non paresseux de `dexie-export-import` (poids du bundle) ; absence d'indice visible sur le type/taille de fichier accepté avant sélection ; absence de garde anti-unmount sur les gestionnaires async (systémique, tout le fichier, pas spécifique à cette story) ; absence de test simulant un échec de `db.import()` lui-même après un `peakImportFile` réussi (distinct de l'échec de nettoyage des tables obsolètes, désormais testé).
+
+**Bug visuel trouvé en vérification manuelle (Playwright, hors périmètre de la revue automatisée) :** le message d'erreur/succès précédent restait affiché derrière la boîte de dialogue de confirmation tant que celle-ci n'était pas validée — `restoreBackup` ne réinitialisait `backupErrorMsg`/`backupSuccessMsg` qu'au moment du `confirmRestore`, pas à l'ouverture de la boîte de dialogue. Corrigé : les deux messages sont maintenant effacés dès qu'un fichier valide ouvre la boîte de dialogue.
+
+**Vérification manuelle (Playwright, navigateur réel) :** navigation Configuration → section Sauvegarde & Restauration ; téléchargement réel d'un fichier `.json` horodaté ; sélection d'un fichier `.txt` → message d'erreur immédiat, pas de boîte de dialogue ; sélection du fichier de sauvegarde valide → boîte de dialogue de confirmation ; Annuler → base inchangée ; Confirmer → message de succès visible puis rechargement de page. Aucune erreur console à aucune étape.
+
+Suite complète : 167 tests passent (`npx vitest run`), lint propre (`npx oxlint`).
+
+## Suggested Review Order
+
+**Import/export atomicity (core data-safety logic)**
+
+- Entry point: two-stage import — read metadata first (nothing touched if invalid), then import, then clear tables the backup didn't cover.
+  [`backupService.js:20`](../../src/services/backupService.js#L20)
+
+- `db.import()` can't share our own transaction (blob reads span ticks, breaking IndexedDB's transaction rule) — cleanup runs after, with `allSettled` so one failing clear doesn't skip the rest.
+  [`backupService.js:39`](../../src/services/backupService.js#L39)
+
+- Side-effect import relocated next to the `db` instance it patches, instead of living in the service module.
+  [`db.js:5`](../../src/db.js#L5)
+
+**Destructive-action confirmation (new safety gate)**
+
+- File selection now opens a confirmation dialog instead of importing immediately; also clears any stale message from a previous attempt.
+  [`ConfigurationView.jsx:203`](../../src/components/ConfigurationView.jsx#L203)
+
+- Actual import only runs once the user confirms; dialog always closes in `finally` regardless of outcome.
+  [`ConfigurationView.jsx:225`](../../src/components/ConfigurationView.jsx#L225)
+
+- `<dialog>` markup follows the same pattern already established in `PlanningView.jsx` for consistency.
+  [`ConfigurationView.jsx:421`](../../src/components/ConfigurationView.jsx#L421)
+
+**Client-side file validation**
+
+- Extension/MIME/size pre-check — a fast filter only; the authoritative check still lives in `backupService.js`.
+  [`ConfigurationView.jsx:39`](../../src/components/ConfigurationView.jsx#L39)
+
+**Download flow (browser compatibility)**
+
+- Link is appended to the document before `.click()` (Firefox needs this), and the object URL is revoked on a deferred tick so it doesn't cancel the download.
+  [`ConfigurationView.jsx:167`](../../src/components/ConfigurationView.jsx#L167)
+
+- Filename now carries a full timestamp, not just a date, to avoid same-day collisions.
+  [`ConfigurationView.jsx:47`](../../src/components/ConfigurationView.jsx#L47)
+
+**UI state & accessibility**
+
+- `backupErrorMsg`/`backupSuccessMsg` replace a single `{type, text}` object, matching the rest of the component's error-state convention.
+  [`ConfigurationView.jsx:62`](../../src/components/ConfigurationView.jsx#L62)
+
+- The `role="alert"` container is always mounted (content-only updates) instead of being inserted/removed from the DOM, per WAI-ARIA live-region guidance.
+  [`ConfigurationView.jsx:384`](../../src/components/ConfigurationView.jsx#L384)
+
+- Dialog and message styling, reusing existing Zen design tokens.
+  [`ConfigurationView.css:191`](../../src/components/ConfigurationView.css#L191)
+
+**Tests**
+
+- Stale-table-absent-from-backup and clear-failure scenarios — the two trickiest edge cases in the atomicity trade-off.
+  [`backupService.test.js`](../../src/services/backupService.test.js)
+
+- Confirmation dialog open/cancel/confirm flow, file-type/size rejection, disabled-during-operation states.
+  [`ConfigurationView.test.jsx`](../../src/components/ConfigurationView.test.jsx)

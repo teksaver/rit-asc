@@ -1,4 +1,8 @@
 import Dexie from 'dexie'
+// Side-effect import: patches db.export()/db.import() onto the Dexie prototype.
+// Lives next to the db definition (not in backupService.js) so anyone opening
+// this file sees where that global patch comes from.
+import 'dexie-export-import'
 
 export const db = new Dexie('RouteInDB')
 

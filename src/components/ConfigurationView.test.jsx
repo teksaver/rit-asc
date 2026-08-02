@@ -1,7 +1,8 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
-import { ConfigurationView } from './ConfigurationView'
+import { ConfigurationView, BACKUP_FILE_MAX_SIZE_BYTES } from './ConfigurationView'
 import { db } from '../db'
+import * as backupService from '../services/backupService'
 
 describe('ConfigurationView', () => {
   beforeEach(async () => {
@@ -191,12 +192,44 @@ describe('ConfigurationView', () => {
       expect(screen.getByRole('button', { name: 'Restaurer' })).not.toBeDisabled()
     })
 
-    it('shows a success message and replaces data when a valid backup file is restored', async () => {
+    it('shows a confirmation dialog before restoring a valid backup file', async () => {
+      const { container } = render(<ConfigurationView />)
+      const fileInput = container.querySelector('input[type="file"]')
+      const dialog = container.querySelector('dialog')
+      expect(dialog.open).toBe(false)
+
+      const backupBlob = await backupService.exportBackup(db)
+      const backupFile = new File([backupBlob], 'sauvegarde.json', { type: 'application/json' })
+
+      fireEvent.change(fileInput, { target: { files: [backupFile] } })
+
+      await waitFor(() => expect(dialog.open).toBe(true))
+      const categories = await db.categories.toArray()
+      expect(categories).toHaveLength(0)
+    })
+
+    it('does not touch the database when the restore confirmation is cancelled', async () => {
+      const categoryId = crypto.randomUUID()
+      await db.categories.add({ id: categoryId, name: 'Travail', color: '#BFDBFE' })
+
+      const { container } = render(<ConfigurationView />)
+      const fileInput = container.querySelector('input[type="file"]')
+      const backupBlob = await backupService.exportBackup(db)
+      const backupFile = new File([backupBlob], 'sauvegarde.json', { type: 'application/json' })
+
+      fireEvent.change(fileInput, { target: { files: [backupFile] } })
+      fireEvent.click(await screen.findByRole('button', { name: 'Annuler' }))
+
+      const categories = await db.categories.toArray()
+      expect(categories).toHaveLength(1)
+      expect(screen.getByRole('button', { name: 'Restaurer' })).not.toBeDisabled()
+    })
+
+    it('shows a success message and replaces data once a valid backup restore is confirmed', async () => {
       const categoryId = crypto.randomUUID()
       await db.categories.add({ id: categoryId, name: 'Ancienne', color: '#BFDBFE' })
 
-      const { exportBackup } = await import('../services/backupService')
-      const backupBlob = await exportBackup(db)
+      const backupBlob = await backupService.exportBackup(db)
       await db.categories.clear()
 
       const { container } = render(<ConfigurationView />)
@@ -204,6 +237,7 @@ describe('ConfigurationView', () => {
       const backupFile = new File([backupBlob], 'sauvegarde.json', { type: 'application/json' })
 
       fireEvent.change(fileInput, { target: { files: [backupFile] } })
+      fireEvent.click(await screen.findByRole('button', { name: 'Confirmer' }))
 
       expect(await screen.findByText('Données restaurées avec succès.')).toBeInTheDocument()
       await waitFor(async () => {
@@ -221,6 +255,7 @@ describe('ConfigurationView', () => {
       const invalidFile = new File(['not valid json {{{'], 'invalide.json', { type: 'application/json' })
 
       fireEvent.change(fileInput, { target: { files: [invalidFile] } })
+      fireEvent.click(await screen.findByRole('button', { name: 'Confirmer' }))
 
       expect(
         await screen.findByText("Le fichier sélectionné n'est pas une sauvegarde valide."),
@@ -229,6 +264,69 @@ describe('ConfigurationView', () => {
       const categories = await db.categories.toArray()
       expect(categories).toHaveLength(1)
       expect(screen.getByRole('button', { name: 'Restaurer' })).not.toBeDisabled()
+    })
+
+    it('rejects a non-JSON file before offering to import it', async () => {
+      const categoryId = crypto.randomUUID()
+      await db.categories.add({ id: categoryId, name: 'Travail', color: '#BFDBFE' })
+
+      const { container } = render(<ConfigurationView />)
+      const fileInput = container.querySelector('input[type="file"]')
+      const dialog = container.querySelector('dialog')
+      const wrongTypeFile = new File(['not a backup'], 'notes.txt', { type: 'text/plain' })
+
+      fireEvent.change(fileInput, { target: { files: [wrongTypeFile] } })
+
+      expect(
+        await screen.findByText("Le fichier sélectionné n'est pas une sauvegarde valide."),
+      ).toBeInTheDocument()
+      expect(dialog.open).toBe(false)
+      const categories = await db.categories.toArray()
+      expect(categories).toHaveLength(1)
+    })
+
+    it('rejects a file larger than the backup size limit', async () => {
+      const categoryId = crypto.randomUUID()
+      await db.categories.add({ id: categoryId, name: 'Travail', color: '#BFDBFE' })
+
+      const { container } = render(<ConfigurationView />)
+      const fileInput = container.querySelector('input[type="file"]')
+      const oversizedFile = new File(['{}'], 'sauvegarde.json', { type: 'application/json' })
+      Object.defineProperty(oversizedFile, 'size', { value: BACKUP_FILE_MAX_SIZE_BYTES + 1 })
+
+      fireEvent.change(fileInput, { target: { files: [oversizedFile] } })
+
+      expect(
+        await screen.findByText("Le fichier sélectionné n'est pas une sauvegarde valide."),
+      ).toBeInTheDocument()
+      const categories = await db.categories.toArray()
+      expect(categories).toHaveLength(1)
+    })
+
+    it('disables both buttons while a backup download is in progress', async () => {
+      render(<ConfigurationView />)
+
+      fireEvent.click(screen.getByRole('button', { name: 'Sauvegarder' }))
+
+      expect(screen.getByRole('button', { name: 'Sauvegarder' })).toBeDisabled()
+      expect(screen.getByRole('button', { name: 'Restaurer' })).toBeDisabled()
+
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: 'Sauvegarder' })).not.toBeDisabled()
+      })
+    })
+
+    it('shows an error and re-enables the buttons when generating the backup fails', async () => {
+      const exportSpy = vi.spyOn(backupService, 'exportBackup').mockRejectedValueOnce(new Error('boom'))
+
+      render(<ConfigurationView />)
+      fireEvent.click(screen.getByRole('button', { name: 'Sauvegarder' }))
+
+      expect(await screen.findByText('Impossible de générer la sauvegarde.')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Sauvegarder' })).not.toBeDisabled()
+      expect(screen.getByRole('button', { name: 'Restaurer' })).not.toBeDisabled()
+
+      exportSpy.mockRestore()
     })
   })
 })

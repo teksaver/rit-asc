@@ -115,3 +115,10 @@
 ## Deferred from: code review of 4-3-securite-et-sauvegarde.md (2026-08-02)
 - Pas d'indicateur de chargement visuel (spinner) pendant l'opération [src/components/ConfigurationView.jsx:346]
 - Absence de suivi de progression pour les bases de données volumineuses [src/services/backupService.js:15]
+
+## Deferred from: code review round 2 (Blind Hunter + Edge Case Hunter) of 4-3-securite-et-sauvegarde.md (2026-08-02)
+- Aucun avertissement visible qu'un rechargement de page est imminent après la restauration [src/components/ConfigurationView.jsx] — le message de succès ne prévient pas l'utilisateur du `window.location.reload()` déclenché ~1,2s plus tard
+- Chargement non paresseux de `dexie-export-import` [src/db.js] — le patch du prototype Dexie (et le poids du bundle associé) s'applique à toutes les sessions dès le démarrage, alors que la sauvegarde/restauration n'est utilisée que depuis la Configuration
+- Aucune indication visible en amont du type de fichier accepté (.json) ou de la limite de taille (50 Mo) avant la sélection d'un fichier [src/components/ConfigurationView.jsx] — l'utilisateur ne le découvre qu'après un rejet
+- Absence de garde contre les mises à jour d'état après démontage pendant une opération asynchrone en cours [src/components/ConfigurationView.jsx] — pré-existant et systémique : aucun des gestionnaires async du fichier (templates, plages horaires, sauvegarde) ne vérifie que le composant est toujours monté ; un `useIsMounted` partagé serait une décision d'architecture dépassant le cadre de cette story
+- Aucun test ne simule un échec de `db.import()` lui-même après que `peakImportFile` a réussi (distinct de l'échec du nettoyage des tables obsolètes, désormais couvert) [src/services/backupService.js] — construire un fichier de sauvegarde qui passe la vérification de métadonnées mais échoue à l'import réel nécessiterait de corrompre le contenu d'une manière non triviale/fragile, vu le niveau de tolérance déjà élevé des `IMPORT_OPTIONS`

@@ -45,7 +45,7 @@
 # - Retrospective appends its action items to action_items; sprint-status surfaces open ones
 
 generated: 2026-07-02
-last_updated: 2026-07-30 (5.1 → review, patch round applied)
+last_updated: 2026-08-02 (Création story 4.4 PWA)
 
 project: RouteIn
 project_key: NOKEY
@@ -80,7 +80,7 @@ development_status:
   4-1-vue-semaine-et-export: done
   4-2-moteur-de-suggestion: done
   4-3-securite-et-sauvegarde: review           # code complet, toutes tâches cochées — clôture à faire
-  4-4-integration-pwa-et-hors-ligne: backlog   # story non rédigée — porte FR15 + NFR1
+  4-4-integration-pwa-et-hors-ligne: ready-for-dev   # story non rédigée — porte FR15 + NFR1
   4-5-recuperation-base-corrompue: done        # livrée sans fichier de story
   4-6-deploiement-continu-ci-cd: done          # livrée sans fichier de story
   4-7-fiabilisation-des-ecritures: backlog     # story non rédigée — dissolution en DoD recommandée

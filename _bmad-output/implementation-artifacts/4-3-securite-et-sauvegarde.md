@@ -174,3 +174,15 @@ Le dernier commit (`6f03ddb`) a introduit le moteur de suggestion (Story 4.2). L
 - Ajout de la sauvegarde/restauration JSON complète de la base IndexedDB via l'addon officiel `dexie-export-import` (`src/services/backupService.js`).
 - Ajout de la section UI "Sauvegarde & Restauration" dans `ConfigurationView` (boutons Sauvegarder/Restaurer, feedback succès/erreur, protection contre les doubles-clics).
 - Installation de `dexie-export-import@^4.4.0` (au lieu de `^1` prévu en story — voir Implementation Plan pour la justification de l'écart).
+### Review Findings
+- [ ] [Review][Patch] Message de succès invisible avant le rechargement [src/components/ConfigurationView.jsx:311]
+- [ ] [Review][Patch] Risque de fusion de données : les tables absentes de la sauvegarde ne sont pas vidées [src/services/backupService.js:21]
+- [ ] [Review][Patch] Validation manquante du type et de la taille du fichier avant import [src/components/ConfigurationView.jsx:302]
+- [ ] [Review][Patch] Nom du fichier de sauvegarde sans horodatage (risque d'écrasement) [src/components/ConfigurationView.jsx:284]
+- [ ] [Review][Patch] Import à effet de bord de dexie-export-import mal placé (devrait être dans db.js) [src/services/backupService.js:1]
+- [ ] [Review][Patch] URL.revokeObjectURL non sécurisé par un bloc finally [src/components/ConfigurationView.jsx:286]
+- [ ] [Review][Patch] Tests manquants sur l'état désactivé des boutons PENDANT l'opération [src/components/ConfigurationView.test.jsx:176]
+- [ ] [Review][Patch] L'élément role="alert" est injecté dynamiquement (problème d'accessibilité) [src/components/ConfigurationView.jsx:333]
+- [ ] [Review][Patch] Déviation du pattern d'état UI : utilisation d'un objet au lieu de strings séparées [src/components/ConfigurationView.jsx:44]
+- [x] [Review][Defer] Pas d'indicateur de chargement visuel (spinner) pendant l'opération [src/components/ConfigurationView.jsx:346] — deferred, pre-existing
+- [x] [Review][Defer] Absence de suivi de progression pour les bases de données volumineuses [src/services/backupService.js:15] — deferred, pre-existing

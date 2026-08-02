@@ -7,7 +7,7 @@ paradigm: 'Local-First Single Page Application (PWA)'
 scope: 'PWA locale hors-ligne, données et comportement'
 status: final
 created: '2026-07-02'
-updated: '2026-07-02'
+updated: '2026-07-28'
 binds: []
 sources: ['prd.md', 'EXPERIENCE.md']
 companions: []
@@ -62,6 +62,11 @@ L'application est exécutée entièrement dans le navigateur du client sans aucu
 - **Prevents:** L'accumulation de cas limites (edge cases) non gérés, découverts tardivement lors des Checkpoints ou Code Reviews.
 - **Rule:** L'échafaudage des tests (ou au minimum les cas de tests critiques) doit obligatoirement être défini et discuté en TDD ou ATDD *avant* le début de l'implémentation de la logique métier complexe.
 
+### AD-9 — Routines Attachées aux Journées Types
+- **Binds:** Modèle de données des tâches récurrentes (Epic 6) et instanciation d'un `PLANNED_DAY`.
+- **Prevents:** La complexité d'une gestion d'état temporelle (où une même tâche a un statut différent selon la date), l'usage d'un moteur de règles de type CRON, et la corvée de replanifier manuellement chaque occurrence d'une tâche répétitive.
+- **Rule:** Une tâche peut être marquée comme routine (`isRoutine: true`) ; elle reste alors indéfiniment dans le dépôt et n'en sort jamais. Une routine s'attache à une **`TIME_BLOCK` d'un `DAY_TEMPLATE`** — c'est-à-dire au *modèle*, jamais à une date. Lorsque l'utilisateur assigne explicitement ce `DAY_TEMPLATE` à une date (création d'un `PLANNED_DAY`, y compris par duplication de semaine), le système instancie un clone « enfant » pour cette occurrence : tâche classique `isRoutine: false`, portant `sourceRoutineId`, `plannedDayId` et `timeBlockId`. Compléter ou modifier le clone n'altère jamais la routine source, qui sera réinstanciée à l'occurrence suivante. L'instanciation ne se produit **qu'au moment d'une action explicite de l'utilisateur** — jamais de façon autonome, conformément à **AD-2**.
+
 ## Consistency Conventions
 
 | Concern | Convention |
@@ -100,6 +105,8 @@ erDiagram
         string categoryId FK "nullable"
         string plannedDayId FK "nullable"
         string checklist "JSON array"
+        boolean isRoutine "définit si c'est un modèle de routine"
+        string sourceRoutineId FK "nullable, lien vers la routine parente"
     }
     CATEGORY {
         string id PK
@@ -122,13 +129,23 @@ erDiagram
         string date "YYYY-MM-DD"
         string dayTemplateId FK
     }
+    TEMPLATE_ROUTINE {
+        string id PK
+        string timeBlockId FK "plage horaire du modèle"
+        string taskId FK "tâche marquée isRoutine"
+    }
 
     DAY_TEMPLATE ||--o{ TIME_BLOCK : contains
     CATEGORY ||--o{ TIME_BLOCK : classifies
     CATEGORY ||--o{ TASK : categorizes
     PLANNED_DAY }o--|| DAY_TEMPLATE : instantiates
     PLANNED_DAY ||--o{ TASK : hosts
+    TIME_BLOCK ||--o{ TEMPLATE_ROUTINE : schedules
+    TASK ||--o{ TEMPLATE_ROUTINE : "recurs via"
+    TASK ||--o{ TASK : "clones per occurrence (sourceRoutineId)"
 ```
+
+> **AD-9 en pratique :** `TEMPLATE_ROUTINE` associe une routine à une plage horaire d'un **modèle**, sans aucune date. Les clones datés naissent uniquement lors de l'assignation explicite du modèle à un jour (`PLANNED_DAY`), et portent `sourceRoutineId` vers la routine mère.
 
 ## Deferred
 

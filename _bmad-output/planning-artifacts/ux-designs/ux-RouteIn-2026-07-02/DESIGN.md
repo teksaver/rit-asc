@@ -45,7 +45,9 @@ L'application doit incarner le calme, la clarté et la décharge mentale. L'inte
 
 # 4. Layout & Spacing
 - **Espaces généreux :** Marges larges (`lg`, `xl`) entre les blocs horaires pour matérialiser visuellement que la journée "respire".
-- **Densité adaptative :** L'utilisateur peut choisir entre une vue "Aérée" (idéal sur mobile) ou "Dense" (pour les utilisateurs avancés ou sur desktop).
+- **Une seule densité :** L'espacement est identique sur toutes les tailles d'écran. Aucun réglage de densité n'est proposé à l'utilisateur.
+
+> *Retiré le 2026-07-28 : une « densité adaptative » (vue Aérée / Dense) figurait ici sans exister ni dans le PRD, ni dans le SPEC, ni dans aucune epic, ni dans le code. Elle a été abandonnée plutôt que planifiée — un réglage supplémentaire à comprendre va contre la promesse de décharge mentale, et sa justification (« pour les utilisateurs avancés ») vise un public qui n'est pas celui du produit. À rouvrir si un utilisateur test le demande.*
 
 # 5. Elevation & Depth
 - Conception très plate (Flat Design) avec des ombres portées extrêmement légères (10% d'opacité, grand flou) uniquement pour détacher les cartes "Tâches" du fond "Journée".

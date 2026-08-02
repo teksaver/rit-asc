@@ -2,7 +2,7 @@
 title: Application mobile d'organisation du quotidien (Experience)
 status: final
 created: 2026-07-02
-updated: 2026-07-02
+updated: 2026-07-28
 ---
 
 # 1. Foundation
@@ -27,10 +27,10 @@ updated: 2026-07-02
 
 # 5. State Patterns
 - **Empty States (États vides) :** Le premier lancement ne présente pas un écran vide effrayant. L'onboarding doit proposer des "Journées types" pré-remplies (ex: "Journée Standard") pour générer la structure sans effort.
-- **Le Report Invisible :** Quand une tâche "Reportable" franchit son heure limite sans être cochée, elle disparaît silencieusement de la vue du jour (sans badge rouge) et se place en attente en arrière-plan pour le prochain bloc pertinent de la semaine.
+- **Le Report Invisible :** Quand une tâche "Reportable" franchit la fin de sa plage horaire sans être cochée, elle disparaît silencieusement de la vue du jour (sans badge rouge) et se place en attente en arrière-plan pour le prochain bloc pertinent de la semaine. *(Le temps appartient toujours à la plage horaire, jamais à la tâche — invariant AD-4.)*
 
 # 6. Interaction Primitives
-- **Swipe-to-edit :** Swiper une tâche vers la gauche permet de la rejeter/annuler. Swiper vers la droite ouvre le menu d'enrichissement (Catégorie).
+- **Swipe-to-edit :** Swiper une tâche vers la droite ouvre le menu d'enrichissement (Catégorie, Priorité). Swiper vers la gauche referme ce menu s'il est ouvert ; sinon, sur une tâche affectée à une plage horaire, cela la retire de la plage et la renvoie au Dépôt. *(Aucun geste ne « rejette » ni n'« annule » une tâche : le vocabulaire punitif est proscrit, cf. §3 Voice and Tone.)*
 - **Drag & Drop :** L'utilisateur peut maintenir une tâche pour la faire glisser d'une plage horaire à une autre.
 
 # 7. Accessibility Floor

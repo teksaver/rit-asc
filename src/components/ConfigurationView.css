@@ -171,3 +171,19 @@
   font-size: 13px;
   color: var(--color-text-primary);
 }
+
+.configuration-view__backup {
+  gap: var(--spacing-md);
+}
+
+.configuration-view__backup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-sm);
+}
+
+.configuration-view__success {
+  color: var(--color-success);
+  font-size: 13px;
+  font-weight: var(--font-weight-medium);
+}

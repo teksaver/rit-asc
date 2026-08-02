@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "dexie": "^4.4.4",
+    "dexie-export-import": "^4.4.0",
     "dexie-react-hooks": "^4.4.0",
     "lucide-react": "^1.23.0",
     "react": "^19.2.7",

@@ -172,4 +172,63 @@ describe('ConfigurationView', () => {
     const blocks = await db.timeBlocks.toArray()
     expect(blocks).toHaveLength(1)
   })
+
+  describe('Sauvegarde & Restauration', () => {
+    it('shows the Sauvegarder and Restaurer buttons', () => {
+      render(<ConfigurationView />)
+
+      expect(screen.getByRole('button', { name: 'Sauvegarder' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Restaurer' })).toBeInTheDocument()
+    })
+
+    it('downloads a backup and shows a success message when Sauvegarder is clicked', async () => {
+      render(<ConfigurationView />)
+
+      fireEvent.click(screen.getByRole('button', { name: 'Sauvegarder' }))
+
+      expect(await screen.findByText('Sauvegarde téléchargée.')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Sauvegarder' })).not.toBeDisabled()
+      expect(screen.getByRole('button', { name: 'Restaurer' })).not.toBeDisabled()
+    })
+
+    it('shows a success message and replaces data when a valid backup file is restored', async () => {
+      const categoryId = crypto.randomUUID()
+      await db.categories.add({ id: categoryId, name: 'Ancienne', color: '#BFDBFE' })
+
+      const { exportBackup } = await import('../services/backupService')
+      const backupBlob = await exportBackup(db)
+      await db.categories.clear()
+
+      const { container } = render(<ConfigurationView />)
+      const fileInput = container.querySelector('input[type="file"]')
+      const backupFile = new File([backupBlob], 'sauvegarde.json', { type: 'application/json' })
+
+      fireEvent.change(fileInput, { target: { files: [backupFile] } })
+
+      expect(await screen.findByText('Données restaurées avec succès.')).toBeInTheDocument()
+      await waitFor(async () => {
+        const categories = await db.categories.toArray()
+        expect(categories).toMatchObject([{ id: categoryId, name: 'Ancienne' }])
+      })
+    })
+
+    it('shows an error and does not touch the database when an invalid file is restored', async () => {
+      const categoryId = crypto.randomUUID()
+      await db.categories.add({ id: categoryId, name: 'Travail', color: '#BFDBFE' })
+
+      const { container } = render(<ConfigurationView />)
+      const fileInput = container.querySelector('input[type="file"]')
+      const invalidFile = new File(['not valid json {{{'], 'invalide.json', { type: 'application/json' })
+
+      fireEvent.change(fileInput, { target: { files: [invalidFile] } })
+
+      expect(
+        await screen.findByText("Le fichier sélectionné n'est pas une sauvegarde valide."),
+      ).toBeInTheDocument()
+
+      const categories = await db.categories.toArray()
+      expect(categories).toHaveLength(1)
+      expect(screen.getByRole('button', { name: 'Restaurer' })).not.toBeDisabled()
+    })
+  })
 })

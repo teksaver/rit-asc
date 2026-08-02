@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db'
+import { exportBackup, importDatabase } from '../services/backupService'
 import './ConfigurationView.css'
 
 function cx(...classes) {
@@ -40,6 +41,9 @@ export function ConfigurationView() {
   const [blockErrorMsg, setBlockErrorMsg] = useState('')
   const [isSubmittingTemplate, setIsSubmittingTemplate] = useState(false)
   const [isSubmittingBlock, setIsSubmittingBlock] = useState(false)
+  const [backupMessage, setBackupMessage] = useState(null)
+  const [isSubmittingBackup, setIsSubmittingBackup] = useState(false)
+  const restoreInputRef = useRef(null)
 
   const dayTemplates = useLiveQuery(() => db.dayTemplates.toArray(), [], [])
   const categories = useLiveQuery(() => db.categories.toArray(), [], [])
@@ -136,6 +140,50 @@ export function ConfigurationView() {
       setBlockErrorMsg("Impossible d'ajouter cette plage horaire.")
     } finally {
       setIsSubmittingBlock(false)
+    }
+  }
+
+  const downloadBackup = async () => {
+    if (isSubmittingBackup) return
+    setIsSubmittingBackup(true)
+    setBackupMessage(null)
+    try {
+      const blob = await exportBackup(db)
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `routein-sauvegarde-${new Date().toISOString().slice(0, 10)}.json`
+      link.click()
+      URL.revokeObjectURL(url)
+      setBackupMessage({ type: 'success', text: 'Sauvegarde téléchargée.' })
+    } catch (err) {
+      console.error(err)
+      setBackupMessage({ type: 'error', text: 'Impossible de générer la sauvegarde.' })
+    } finally {
+      setIsSubmittingBackup(false)
+    }
+  }
+
+  const triggerRestore = () => {
+    if (isSubmittingBackup) return
+    restoreInputRef.current?.click()
+  }
+
+  const restoreBackup = async (event) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file || isSubmittingBackup) return
+
+    setIsSubmittingBackup(true)
+    setBackupMessage(null)
+    try {
+      await importDatabase(db, file)
+      setBackupMessage({ type: 'success', text: 'Données restaurées avec succès.' })
+      window.location.reload()
+    } catch (err) {
+      console.error(err)
+      setBackupMessage({ type: 'error', text: err.message })
+      setIsSubmittingBackup(false)
     }
   }
 
@@ -267,6 +315,52 @@ export function ConfigurationView() {
           </form>
         </section>
       )}
+
+      <section className="configuration-view__section configuration-view__backup">
+        <h2 className="configuration-view__heading">Sauvegarde &amp; Restauration</h2>
+        <p className="configuration-view__empty">
+          Téléchargez une copie complète de vos données, ou restaurez-les depuis un fichier de sauvegarde.
+        </p>
+
+        {backupMessage && (
+          <div
+            className={
+              backupMessage.type === 'error' ? 'configuration-view__error' : 'configuration-view__success'
+            }
+            role="alert"
+          >
+            {backupMessage.text}
+          </div>
+        )}
+
+        <div className="configuration-view__backup-actions">
+          <button
+            type="button"
+            className="configuration-view__submit"
+            onClick={downloadBackup}
+            disabled={isSubmittingBackup}
+          >
+            Sauvegarder
+          </button>
+          <button
+            type="button"
+            className="configuration-view__submit"
+            onClick={triggerRestore}
+            disabled={isSubmittingBackup}
+          >
+            Restaurer
+          </button>
+          <input
+            ref={restoreInputRef}
+            type="file"
+            accept=".json"
+            hidden
+            aria-hidden="true"
+            tabIndex={-1}
+            onChange={restoreBackup}
+          />
+        </div>
+      </section>
     </div>
   )
 }

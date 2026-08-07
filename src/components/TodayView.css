@@ -130,7 +130,7 @@
   align-self: flex-start;
   min-height: 44px;
   padding: 0 var(--spacing-md);
-  border: 1px dashed var(--color-muted);
+  border: 1px dashed var(--color-border-strong);
   border-radius: var(--radius-full);
   background: transparent;
   color: var(--color-text-secondary);

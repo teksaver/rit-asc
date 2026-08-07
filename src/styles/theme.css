@@ -7,6 +7,10 @@
   --color-accent: #4F46E5;
   --color-success: #047857;
   --color-muted: #E5E7EB;
+  /* Bordure d'un contrôle dont le contour porte l'identité visuelle (WCAG 1.4.11, ≥3:1).
+     `--color-muted` (1.18–1.24:1 sur nos fonds) ne convient QUE pour une séparation
+     décorative, jamais pour délimiter une cible interactive. */
+  --color-border-strong: #6B7280;
   --color-overlay: rgba(31, 41, 55, 0.4);
 
   /* Typography */
@@ -27,6 +31,18 @@
   --spacing-lg: 24px;
   --spacing-xl: 32px;
 
-  /* Elevation */
+  /* Elevation
+     Les deux ombres ci-dessous dérivent leur couleur d'une variable via `color-mix`
+     plutôt que d'en recopier les canaux : une copie figée se désynchronise dès que la
+     variable source bouge (c'est exactement ce qui est arrivé au halo de focus quand la
+     Story 5.5 a changé `--color-accent`). `--shadow-card` garde sa forme littérale
+     historique — sa conversion touche une valeur existante et relève d'une décision
+     produit, elle est consignée dans `deferred-work.md`. */
   --shadow-card: 0 8px 24px rgba(31, 41, 55, 0.1);
+  /* Halo DÉCORATIF du champ de saisie focalisé (≈1.26:1) : ce n'est PAS l'indicateur de
+     focus. L'indicateur réel est le passage de la bordure à `--color-accent` (5.08:1
+     contre la bordure au repos). Ne jamais s'appuyer sur ce halo seul pour signaler le
+     focus d'un contrôle. */
+  --shadow-focus-halo: 0 0 0 3px color-mix(in srgb, var(--color-accent) 15%, transparent);
+  --shadow-card-dragging: 0 16px 32px color-mix(in srgb, var(--color-text-primary) 25%, transparent);
 }

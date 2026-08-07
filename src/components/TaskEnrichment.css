@@ -94,5 +94,5 @@
 .task-enrichment__error {
   color: var(--color-text-primary);
   font-size: 0.8125rem;
-  font-weight: var(--font-medium);
+  font-weight: var(--font-weight-medium);
 }

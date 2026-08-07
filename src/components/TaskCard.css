@@ -36,7 +36,7 @@
      le geste n'est pas encore identifié comme un drag ; on ne le bloque qu'une fois
      la carte réellement décollée, pour ne pas gêner le défilement de la liste au repos. */
   touch-action: none;
-  box-shadow: 0 16px 32px rgba(31, 41, 55, 0.25);
+  box-shadow: var(--shadow-card-dragging);
   opacity: 0.95;
   /* La carte décollée survole visuellement les zones de dépôt : sans ceci,
      document.elementFromPoint() la détecterait elle-même au lieu de la plage
@@ -78,7 +78,7 @@
     opacity: 1;
   }
   50% {
-    opacity: 0.55;
+    opacity: 0.75;
   }
 }
 

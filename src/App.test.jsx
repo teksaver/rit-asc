@@ -98,6 +98,69 @@ describe('App', () => {
     expect(screen.queryByRole('navigation', { name: 'Navigation principale' })).not.toBeInTheDocument()
   })
 
+  // NB sur ces deux tests : `mockImplementationOnce` (et non une variante
+  // persistante) parce que Dexie rappelle db.open() en interne pour l'auto-open
+  // des useLiveQuery — seul le premier appel, celui de l'App, doit être neutralisé.
+  // Et `vi.waitFor` parce que React ne flush pas ses rendus sous fake timers
+  // (même écueil que les tests de saut de cycle ci-dessous).
+  it('prévient l’utilisateur quand l’upgrade de schéma reste bloquée par un autre client', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(cycleJump, 'executeCycleJump').mockResolvedValue(undefined)
+    // Une upgrade bloquée ne rejette pas : db.open() reste simplement en attente.
+    vi.spyOn(db, 'open').mockImplementationOnce(() => new Promise(() => {}))
+
+    render(<App />)
+    db.on('blocked').fire({ oldVersion: 80, newVersion: 100 })
+    await vi.advanceTimersByTimeAsync(1500)
+
+    await vi.waitFor(() =>
+      expect(
+        screen.getByRole('heading', {
+          name: /une autre fenêtre de routein est ouverte/i,
+          level: 1,
+        }),
+      ).toBeInTheDocument(),
+    )
+    expect(screen.getByRole('button', { name: /recharger/i })).toBeInTheDocument()
+    // L'app normale ne doit pas se rendre par-dessus l'écran d'attente.
+    expect(
+      screen.queryByRole('navigation', { name: 'Navigation principale' }),
+    ).not.toBeInTheDocument()
+
+    vi.useRealTimers()
+  })
+
+  it('n’affiche pas l’avertissement si l’upgrade se débloque avant la fin du délai', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(cycleJump, 'executeCycleJump').mockResolvedValue(undefined)
+    let resolveOpen
+    vi.spyOn(db, 'open').mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveOpen = resolve
+        }),
+    )
+
+    render(<App />)
+    db.on('blocked').fire({ oldVersion: 80, newVersion: 100 })
+
+    // Cas courant : Dexie ferme la connexion concurrente et l'ouverture aboutit
+    // avant l'échéance. Le timer déjà armé ne doit pas repasser l'état à
+    // 'blocked' après coup.
+    await vi.advanceTimersByTimeAsync(500)
+    resolveOpen(db)
+    await vi.advanceTimersByTimeAsync(2000)
+
+    await vi.waitFor(() =>
+      expect(screen.getByRole('navigation', { name: 'Navigation principale' })).toBeInTheDocument(),
+    )
+    expect(
+      screen.queryByRole('heading', { name: /une autre fenêtre de routein est ouverte/i }),
+    ).not.toBeInTheDocument()
+
+    vi.useRealTimers()
+  })
+
   it('rejoue le saut de cycle quand la date change et que l’onglet redevient visible', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-07-06T10:00:00'))

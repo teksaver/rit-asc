@@ -45,7 +45,7 @@
 # - Retrospective appends its action items to action_items; sprint-status surfaces open ones
 
 generated: 2026-07-02
-last_updated: 2026-08-02 (Story 4.7 → review)
+last_updated: 2026-08-07 (Story 4.7 → done, epic-4 → done, Story 5.1 → done)
 
 project: RouteIn
 project_key: NOKEY
@@ -76,19 +76,19 @@ development_status:
   epic-3-retrospective: done
 
   # ── Epic 4 : Vue d'Ensemble, Suggestions et Sauvegardes ─────────────────────
-  epic-4: in-progress
+  epic-4: done
   4-1-vue-semaine-et-export: done
   4-2-moteur-de-suggestion: done
   4-3-securite-et-sauvegarde: done               # Round 2 de revue (Blind Hunter + Edge Case Hunter) traité, patchs appliqués, vérifié manuellement
   4-4-integration-pwa-et-hors-ligne: done
   4-5-recuperation-base-corrompue: done        # livrée sans fichier de story
   4-6-deploiement-continu-ci-cd: done          # livrée sans fichier de story
-  4-7-fiabilisation-des-ecritures: review
+  4-7-fiabilisation-des-ecritures: done         # Round 2 de revue adversariale (Blind Hunter + Edge Case Hunter) traité, 177 tests passent, oxlint clean
   epic-4-retrospective: optional
 
   # ── Epic 5 : Refonte de la Planification (Issues #4 & #5) ───────────────────
   epic-5: in-progress
-  5-1-navigation-temporelle-s-4: review
+  5-1-navigation-temporelle-s-4: done            # Rounds 1+2 de revue traités (focus a11y, TaskListItem, useTodayISO) ; le fichier de story portait déjà `done`, seul le commit de clôture manquait sur cette branche
   5-2-affichage-du-depot-sur-la-vue-semaine: ready-for-dev
   5-3-assignation-journee-type-depuis-vue-semaine: backlog   # ex-6.2, déplacée le 2026-07-28
   epic-5-retrospective: optional

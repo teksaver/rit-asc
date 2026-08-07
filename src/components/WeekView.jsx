@@ -44,6 +44,10 @@ export function WeekView() {
 
   const isCurrentWeek = mondayISO === currentMondayISO
   const isMaxWeek = mondayISO === maxMondayISO
+  // La vue Planification n'assigne que sur la semaine courante, plus S+1 via son
+  // bouton de duplication : au-delà, y renvoyer l'utilisateur est une impasse.
+  // L'assignation directe depuis cette vue arrive avec la story 5.3.
+  const isPlannableFromPlanningView = isCurrentWeek || mondayISO === addDays(currentMondayISO, 7)
 
   // A11Y : un bouton désactivé perd le focus (rendu au <body>) dès que React
   // commite l'attribut `disabled`, avant même qu'un effet ne s'exécute. On capture
@@ -198,8 +202,9 @@ export function WeekView() {
 
       {!isLoading && !hasAnyPlannedDay && (
         <p className="week-view__empty" aria-live="polite">
-          Aucune journée n'est planifiée cette semaine. Rendez-vous dans la Planification pour
-          organiser vos journées.
+          {isPlannableFromPlanningView
+            ? "Aucune journée n'est planifiée cette semaine. Rendez-vous dans la Planification pour organiser vos journées."
+            : "Aucune journée n'est planifiée cette semaine."}
         </p>
       )}
 

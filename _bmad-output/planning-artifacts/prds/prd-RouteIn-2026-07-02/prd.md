@@ -2,7 +2,7 @@
 title: Application mobile d'organisation du quotidien
 status: final
 created: 2026-07-02
-updated: 2026-07-02
+updated: 2026-07-28
 ---
 
 # 1. Vision & Proposition de valeur
@@ -27,8 +27,9 @@ Elle ne remplace pas un agenda classique ou un gestionnaire de tâches (To-Do li
 - **Journées types :** Création de modèles de journées correspondant au mode de vie (ex: Journée télétravail, Journée repos). Ces modèles peuvent être assignés aux jours de la semaine ou placés librement.
 - **Plages horaires typées :** Chaque journée type est découpée en blocs de temps dédiés à des catégories/activités (ex: 18h-19h "Ménage"). Les catégories sont subjectives et définies manuellement par l'utilisateur.
 
-## 3.3. Fiche Tâche & Checklists internes (Prérequis)
-- Chaque tâche est indépendante du calendrier et possède une fiche détaillée optionnelle pour l'enrichissement (catégorie, priorité). Note : La périodicité/récurrence complexe et les heures de début/limite strictes sont volontairement exclues du périmètre pour garder le système simple (amnésie bienveillante).
+## 3.3. Fiche Tâche, Routines & Checklists internes
+- Chaque tâche est indépendante du calendrier et possède une fiche détaillée optionnelle pour l'enrichissement (catégorie, priorité). Note : La récurrence *complexe* (règles de type CRON) et les heures limites strictes sont exclues du périmètre pour garder le système simple.
+- **Tâches Récurrentes (Routines) :** Le système supporte une récurrence *basique*. Des tâches répétitives (ex: "vider le lave-vaisselle") peuvent être planifiées dans les journées types, cochées comme réalisées pour la journée, tout en restant disponibles dans le dépôt pour les jours suivants.
 - **Prérequis simplifiés :** Plutôt qu'un graphe de dépendance complexe entre plusieurs tâches indépendantes, les actions préparatoires prennent la forme d'une simple checklist textuelle à l'intérieur même de la fiche (ex: "Tâche: Peindre la chambre" -> Checklist interne: "[ ] Acheter peinture, [ ] Protéger le sol"). L'interface permet de repérer si une tâche nécessite encore de la préparation.
 
 ## 3.4. Amnésie Bienveillante & Niveaux de priorité
@@ -36,10 +37,12 @@ Elle ne remplace pas un agenda classique ou un gestionnaire de tâches (To-Do li
 - **Saut de cycle (Anti-accumulation) :** Si une tâche de routine "Reportable" n'est pas réalisée, elle n'est *jamais* repoussée bêtement au lendemain (ce qui créerait un effet boule de neige anxiogène). Elle est reportée au **prochain créneau libre dédié à sa catégorie**. 
 
 ## 3.5. Moteur de suggestion (Fonctionnalité optionnelle)
-- Un outil à la demande qui propose des tâches pertinentes (selon l'échéance, la priorité, la catégorie et la préparation) pour remplir les plages horaires creuses ou génériques d'une journée.
+- Un outil à la demande qui propose des tâches pertinentes (selon la priorité, la catégorie et l'état de préparation) pour remplir les plages horaires creuses ou génériques d'une journée.
+- *Note : la notion d'échéance est volontairement absente des critères de suggestion. Les tâches sont intemporelles — seules les plages horaires portent le temps (invariant AD-4).*
 
-## 3.6. Vue Hebdomadaire & Export
-- Affichage d'une vue synthétique de la semaine.
+## 3.6. Vue Hebdomadaire, Backlog & Export
+- **Navigation temporelle :** L'utilisateur peut naviguer d'une semaine à l'autre et visualiser au moins les 4 semaines à venir pour planifier.
+- **Accès au dépôt :** Le dépôt (backlog) de tâches est visible directement sur la vue semaine pour permettre le glisser-déposer et la programmation hebdomadaire.
 - Fonction d'export au format PDF et possibilité d'impression.
 
 ## 3.7. Fonctionnement Hors-ligne (Local-first)
@@ -71,3 +74,9 @@ Elle ne remplace pas un agenda classique ou un gestionnaire de tâches (To-Do li
 - **Cibles tactiles (Hitboxes) :** Toutes les zones interactives doivent faire au minimum 44x44px pour assurer une manipulation confortable sur mobile.
 - **Accessibilité visuelle :** L'interface doit respecter les normes de contrastes (textes sombres sur fonds clairs) et supporter le Dynamic Type pour l'adaptation de la taille du texte.
 - **Robustesse des interactions tactiles :** Les gestes complexes (comme le swipe ou le drag & drop) ne doivent pas interférer avec les actions de base (comme cliquer sur un bouton ou cocher une case).
+
+# 6. Gouvernance et Priorisation des Issues
+Afin de gérer le backlog des anomalies et évolutions, les niveaux de gravité suivants sont définis :
+- **Niveau 1 (Critique / Bloquant) :** Empêche l'atteinte de l'objectif principal de l'outil. Correction prioritaire.
+- **Niveau 2 (Majeur / Essentiel) :** N'empêche pas le fonctionnement, mais ne répond pas aux spécifications de base (rendant l'outil moins pertinent). Correction à planifier à court terme.
+- **Niveau 3 (Amélioration) :** Amélioration significative, conforme au document de vision, à planifier pour une version suivante.

@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Keepsake Party Mode - RouteIn</title>
+    <style>
+        :root {
+            --bg-color: #0f172a;
+            --text-color: #e2e8f0;
+            --accent-color: #6366f1;
+            --card-bg: #1e293b;
+        }
+        body {
+            font-family: 'Inter', -apple-system, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            margin: 0;
+            padding: 2rem;
+            display: flex;
+            justify-content: center;
+        }
+        .container {
+            max-width: 800px;
+            width: 100%;
+        }
+        header {
+            text-align: center;
+            margin-bottom: 3rem;
+            animation: fadeIn 1s ease-out;
+        }
+        h1 {
+            color: var(--accent-color);
+            font-size: 2.5rem;
+            margin-bottom: 0.5rem;
+        }
+        .subtitle {
+            color: #94a3b8;
+            font-size: 1.1rem;
+        }
+        .takeaways {
+            background: var(--card-bg);
+            border-radius: 12px;
+            padding: 2rem;
+            margin-bottom: 3rem;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+            border-left: 4px solid var(--accent-color);
+        }
+        .dialogue {
+            display: flex;
+            flex-direction: column;
+            gap: 1.5rem;
+        }
+        .turn {
+            display: flex;
+            gap: 1rem;
+            background: var(--card-bg);
+            padding: 1.5rem;
+            border-radius: 12px;
+            animation: slideUp 0.5s ease-out backwards;
+        }
+        .icon {
+            font-size: 2rem;
+            background: #334155;
+            height: 50px;
+            width: 50px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 50%;
+            flex-shrink: 0;
+        }
+        .content h3 {
+            margin: 0 0 0.5rem 0;
+            color: #cbd5e1;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+        .role {
+            font-size: 0.8rem;
+            color: var(--accent-color);
+            font-weight: normal;
+        }
+        .content p {
+            margin: 0;
+            line-height: 1.6;
+            color: #94a3b8;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+        @keyframes slideUp {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>RouteIn : Le Conseil de Guerre</h1>
+            <div class="subtitle">Session Party Mode du 28 Juillet 2026</div>
+        </header>
+
+        <section class="takeaways">
+            <h2>🏆 Les Takeaways</h2>
+            <ul>
+                <li><strong>Gouvernance validée :</strong> L'échelle de priorisation de Mathilde (Critique, Essentiel, Amélioration) est adoptée.</li>
+                <li><strong>Découpage stratégique :</strong> L'effort est scindé en deux. Epic A pour la navigation et le backlog (priorité 1), Epic B pour les routines (priorité 2).</li>
+                <li><strong>Architecture robuste :</strong> Validation de l'invariant AD-9 (Routines par Instanciation) pour isoler la complexité temporelle.</li>
+                <li><strong>Contrat scellé :</strong> PRD, Architecture Spine, SPEC.md et le fichier de l'Epic A ont été mis à jour et générés.</li>
+            </ul>
+        </section>
+
+        <section class="dialogue">
+            <div class="turn" style="animation-delay: 0.1s">
+                <div class="icon">📋</div>
+                <div class="content">
+                    <h3>John <span class="role">Product Manager</span></h3>
+                    <p>On a une vision claire. On ne mélange pas la fondation de l'UI avec la complexité de la base de données. On livre de la valeur tout de suite.</p>
+                </div>
+            </div>
+            
+            <div class="turn" style="animation-delay: 0.2s">
+                <div class="icon">📊</div>
+                <div class="content">
+                    <h3>Mary <span class="role">Business Analyst</span></h3>
+                    <p>La règle est fixée. L'Epic A est de niveau 1, rien ne vient polluer ce scope. C'est de la gouvernance propre.</p>
+                </div>
+            </div>
+            
+            <div class="turn" style="animation-delay: 0.3s">
+                <div class="icon">🏗️</div>
+                <div class="content">
+                    <h3>Winston <span class="role">System Architect</span></h3>
+                    <p>Le modèle de données reste plat. Une routine est clonée, elle ne mute pas. C'est prévisible, c'est robuste.</p>
+                </div>
+            </div>
+            
+            <div class="turn" style="animation-delay: 0.4s">
+                <div class="icon">💻</div>
+                <div class="content">
+                    <h3>Amelia <span class="role">Senior Software Engineer</span></h3>
+                    <p>Le contrat est clair, je sais quoi coder. L'Epic A est prête pour le développement.</p>
+                </div>
+            </div>
+        </section>
+    </div>
+</body>
+</html>

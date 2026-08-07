@@ -1,10 +1,17 @@
+import { useEffect, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { db } from '../db'
-import { getWeekRange, parseISODate, toISODate } from '../services/weekRange'
+import { useTodayISO } from '../hooks/useTodayISO'
+import { addDays, getWeekRange, parseISODate } from '../services/weekRange'
+import { TaskListItem } from './TaskListItem'
 import './WeekView.css'
 
 const WEEKDAY_FORMATTER = new Intl.DateTimeFormat('fr-FR', { weekday: 'long' })
 const DAY_MONTH_FORMATTER = new Intl.DateTimeFormat('fr-FR', { day: '2-digit', month: '2-digit' })
+// Horizon de planification à moyen terme (issue #4) : la navigation ne va jamais
+// au-delà de S+4, ni jamais dans le passé (AD amnésie bienveillante).
+const MAX_WEEKS_FORWARD = 4
 
 function formatDayLabel(isoDate) {
   const date = parseISODate(isoDate)
@@ -18,7 +25,76 @@ function sortByStartTime(a, b) {
 }
 
 export function WeekView() {
-  const { mondayISO, sundayISO, dates } = getWeekRange(toISODate(new Date()))
+  // Bornes de navigation : entièrement réactives à l'horloge réelle via
+  // `useTodayISO` (se rafraîchit à minuit / reprise de visibilité, cf. le même
+  // hook dans `TodayView`). La position affichée (`baseDateISO`), elle, reste un
+  // état utilisateur figé jusqu'au prochain clic — c'est volontaire (AD-2 : on
+  // ne réaffiche jamais la vue toute seule), mais cela veut dire que si minuit
+  // passe pendant que l'utilisateur regarde « aujourd'hui », les bornes
+  // avancent sans que la semaine affichée ne bouge d'elle-même.
+  const todayISO = useTodayISO()
+  const currentMondayISO = getWeekRange(todayISO).mondayISO
+  const maxMondayISO = addDays(currentMondayISO, MAX_WEEKS_FORWARD * 7)
+
+  // Semaine affichée : purement calculatoire (AD-2), jamais persistée. Naviguer
+  // ne déclenche aucune écriture Dexie, seules les bornes de la useLiveQuery
+  // changent pour re-lire ce qui existe déjà en base.
+  const [baseDateISO, setBaseDateISO] = useState(todayISO)
+  const { mondayISO, sundayISO, dates } = getWeekRange(baseDateISO)
+
+  const isCurrentWeek = mondayISO === currentMondayISO
+  const isMaxWeek = mondayISO === maxMondayISO
+  // La vue Planification n'assigne que sur la semaine courante, plus S+1 via son
+  // bouton de duplication : au-delà, y renvoyer l'utilisateur est une impasse.
+  // L'assignation directe depuis cette vue arrive avec la story 5.3.
+  const isPlannableFromPlanningView = isCurrentWeek || mondayISO === addDays(currentMondayISO, 7)
+
+  // A11Y : un bouton désactivé perd le focus (rendu au <body>) dès que React
+  // commite l'attribut `disabled`, avant même qu'un effet ne s'exécute. On capture
+  // donc l'élément actif à l'instant du clic (dans le handler, pas dans l'updater
+  // ni dans l'effet), puis on ne rapatrie le focus sur l'en-tête, une fois le
+  // rendu commité, que si ce contrôle vient réellement de se désactiver — repéré
+  // en comparant les bornes commitées d'un rendu à l'autre plutôt qu'en prédisant
+  // l'effet d'un clic à l'avance.
+  const headingRef = useRef(null)
+  const previousButtonRef = useRef(null)
+  const nextButtonRef = useRef(null)
+  const todayButtonRef = useRef(null)
+  const lastActiveElementRef = useRef(null)
+  const previousBoundsRef = useRef({ isCurrentWeek, isMaxWeek })
+
+  // Le clamp vit à l'intérieur du updater fonctionnel (relit `previous`, pas la
+  // fermeture de rendu) : deux clics qui s'exécutent avant qu'un re-rendu ne
+  // commite ne peuvent donc pas faire dériver `baseDateISO` au-delà des bornes.
+  const goToPreviousWeek = () => {
+    lastActiveElementRef.current = document.activeElement
+    setBaseDateISO((previous) =>
+      getWeekRange(previous).mondayISO === currentMondayISO ? previous : addDays(previous, -7),
+    )
+  }
+  const goToNextWeek = () => {
+    lastActiveElementRef.current = document.activeElement
+    setBaseDateISO((previous) =>
+      getWeekRange(previous).mondayISO === maxMondayISO ? previous : addDays(previous, 7),
+    )
+  }
+  const goToToday = () => {
+    lastActiveElementRef.current = document.activeElement
+    setBaseDateISO((previous) => (getWeekRange(previous).mondayISO === currentMondayISO ? previous : todayISO))
+  }
+
+  useEffect(() => {
+    const { isCurrentWeek: wasCurrentWeek, isMaxWeek: wasMaxWeek } = previousBoundsRef.current
+    const activeElement = lastActiveElementRef.current
+    const justDisabledPrevious =
+      isCurrentWeek && !wasCurrentWeek && activeElement === previousButtonRef.current
+    const justDisabledToday = isCurrentWeek && !wasCurrentWeek && activeElement === todayButtonRef.current
+    const justDisabledNext = isMaxWeek && !wasMaxWeek && activeElement === nextButtonRef.current
+    if (justDisabledPrevious || justDisabledToday || justDisabledNext) {
+      headingRef.current?.focus()
+    }
+    previousBoundsRef.current = { isCurrentWeek, isMaxWeek }
+  }, [isCurrentWeek, isMaxWeek])
 
   // Vue en lecture seule : on lit la semaine déjà stockée dans Dexie (AD-1).
   // La borne est inclusive des deux côtés (lundi → dimanche compris).
@@ -71,18 +147,51 @@ export function WeekView() {
   return (
     <div className="week-view">
       <div className="week-view__header">
-        <h2 className="week-view__heading">
-          Semaine du {DAY_MONTH_FORMATTER.format(parseISODate(mondayISO))} au{' '}
-          {DAY_MONTH_FORMATTER.format(parseISODate(sundayISO))}
-        </h2>
-        <button
-          type="button"
-          className="week-view__export"
-          disabled={isLoading}
-          onClick={() => window.print()}
-        >
-          Exporter
-        </button>
+        <div className="week-view__title-group">
+          <button
+            type="button"
+            ref={previousButtonRef}
+            className="week-view__nav-button"
+            aria-label="Semaine précédente"
+            disabled={isCurrentWeek}
+            onClick={goToPreviousWeek}
+          >
+            <ChevronLeft size={20} aria-hidden="true" />
+          </button>
+          <h2 className="week-view__heading" ref={headingRef} tabIndex={-1}>
+            Semaine du {DAY_MONTH_FORMATTER.format(parseISODate(mondayISO))} au{' '}
+            {DAY_MONTH_FORMATTER.format(parseISODate(sundayISO))}
+          </h2>
+          <button
+            type="button"
+            ref={nextButtonRef}
+            className="week-view__nav-button"
+            aria-label="Semaine suivante"
+            disabled={isMaxWeek}
+            onClick={goToNextWeek}
+          >
+            <ChevronRight size={20} aria-hidden="true" />
+          </button>
+        </div>
+        <div className="week-view__actions">
+          <button
+            type="button"
+            ref={todayButtonRef}
+            className="week-view__today-button"
+            disabled={isCurrentWeek}
+            onClick={goToToday}
+          >
+            Aujourd'hui
+          </button>
+          <button
+            type="button"
+            className="week-view__export"
+            disabled={isLoading}
+            onClick={() => window.print()}
+          >
+            Exporter
+          </button>
+        </div>
       </div>
 
       {isLoading && (
@@ -93,8 +202,9 @@ export function WeekView() {
 
       {!isLoading && !hasAnyPlannedDay && (
         <p className="week-view__empty" aria-live="polite">
-          Aucune journée n'est planifiée cette semaine. Rendez-vous dans la Planification pour
-          organiser vos journées.
+          {isPlannableFromPlanningView
+            ? "Aucune journée n'est planifiée cette semaine. Rendez-vous dans la Planification pour organiser vos journées."
+            : "Aucune journée n'est planifiée cette semaine."}
         </p>
       )}
 
@@ -143,9 +253,7 @@ export function WeekView() {
                               {blockTasks.length > 0 && (
                                 <ul className="week-view__block-tasks">
                                   {blockTasks.map((task) => (
-                                    <li key={task.id} className="week-view__block-task">
-                                      {task.title}
-                                    </li>
+                                    <TaskListItem key={task.id} task={task} />
                                   ))}
                                 </ul>
                               )}
@@ -159,9 +267,7 @@ export function WeekView() {
                         <p className="week-view__day-orphaned-heading">Tâches sans plage horaire</p>
                         <ul className="week-view__block-tasks">
                           {orphanTasks.map((task) => (
-                            <li key={task.id} className="week-view__block-task">
-                              {task.title}
-                            </li>
+                            <TaskListItem key={task.id} task={task} />
                           ))}
                         </ul>
                       </div>

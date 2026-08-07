@@ -1,348 +1,339 @@
+---
 stepsCompleted:
   - step-01-validate-prerequisites
   - step-02-design-epics
   - step-03-create-stories
+  - merge-historique-2026-07-28
 inputDocuments:
-  - prds/prd-RouteIn-2026-07-02/prd.md
-  - architecture/architecture-RouteIn-2026-07-02/ARCHITECTURE-SPINE.md
-  - ux-designs/ux-RouteIn-2026-07-02/DESIGN.md
-  - ux-designs/ux-RouteIn-2026-07-02/EXPERIENCE.md
+  - _bmad-output/planning-artifacts/prds/prd-RouteIn-2026-07-02/prd.md
+  - _bmad-output/planning-artifacts/architecture/architecture-RouteIn-2026-07-02/ARCHITECTURE-SPINE.md
+  - _bmad-output/planning-artifacts/ux-designs/ux-RouteIn-2026-07-02/DESIGN.md
+  - _bmad-output/planning-artifacts/ux-designs/ux-RouteIn-2026-07-02/EXPERIENCE.md
+mergedFrom:
+  - _bmad-output/planning-artifacts/epics/epic-a-fondations-planification.md (numérotation A/B absorbée, voir Annexe A)
+  - _bmad-output/implementation-artifacts/*.md (historique réel des stories livrées)
+  - _bmad-output/implementation-artifacts/sprint-status.yaml
+lastReconciled: 2026-07-28
 ---
 
-# RouteIn - Epic Breakdown
-
-## Overview
-
-This document provides the complete epic and story breakdown for RouteIn, decomposing the requirements from the PRD, UX Design if it exists, and Architecture requirements into implementable stories.
+# RouteIn — Epics & Stories
 
 ## Requirements Inventory
 
-### Functional Requirements
-
-FR1: Création de tâche avec champ unique (nom) et saisie mode "mitraillette" (Dépôt / Inbox).
-FR2: Possibilité de définir les détails d'une tâche à la création ou ultérieurement (enrichissement à la carte).
-FR3: Suggestions d'enrichissement contextuel lors d'un report de tâche.
-FR4: Création de modèles de "Journées types" (ex: Télétravail, Repos).
-FR5: Définition de "Plages horaires typées" (avec heure de début, de fin et catégorie) dans les "Journées types".
-FR6: Catégorisation manuelle libre par l'utilisateur.
-FR7: Création de checklists (sous-étapes) textuelles à l'intérieur d'une fiche tâche.
-FR8: Gestion de 3 niveaux de priorité (Non négociable, Reportable, Vraiment pas obligé).
-FR9: Mécanisme de "Saut de cycle" (amnésie bienveillante) reportant automatiquement les tâches "Reportables" ou "Pas obligées" ratées au prochain créneau libre de leur catégorie.
-FR10: Moteur de suggestion proposant des tâches dans les plages horaires creuses.
-FR11: Vue principale (Aujourd'hui) affichant la "Journée Type" active et ses plages.
-FR12: Vue "Semaine" avec synthèse hebdomadaire et export PDF/Impression.
-FR13: Planification par affectation manuelle ou duplication d'une semaine passée.
-FR14: Manipulation des tâches via Drag & Drop et Swipe-to-edit.
-
-### NonFunctional Requirements
-
-NFR1: Application web responsive (PWA) adaptée Mobile, Tablette, Bureau.
-NFR2: Fonctionnement intégralement hors-ligne (Local-first).
-NFR3: Compatibilité Chrome, Safari, Firefox, Edge.
-NFR4: Sauvegarde manuelle et restauration de toutes les données sous forme de fichier JSON (import/export).
-NFR5: Hitboxes de 44x44px minimum pour une accessibilité tactile optimale.
-NFR6: Respect des contrastes (Textes sombres sur fonds clairs) et support du Dynamic Type.
-NFR7: Récupérabilité d'une base de données corrompue — écran de récupération avec option de réinitialisation si l'ouverture de la base échoue (migration avortée, store illisible).
-NFR8: Fiabilité des écritures locales — protection contre les doublons et les conditions de course lors de saisies rapides ("mitraillette") ou de clics multiples.
-NFR9: Robustesse des interactions tactiles — les gestes complexes (swipe, drag & drop) ne doivent jamais bloquer un clic/tap natif sur un élément interactif.
-
-### Additional Requirements
-
-AR1: Starter Template basé sur React + Vite + Vanilla CSS.
-AR2: Stockage de la base de données locale sous IndexedDB géré via la librairie Dexie.js.
-AR3: La logique de "Saut de cycle" ne repousse jamais les tâches dans le futur s'il n'y a pas de journée planifiée; elle les re-bascule dans l'Inbox le cas échéant.
-AR4: Aucune génération infinie ou automatique de jours dans la base.
-AR5: Hébergement statique sous GitHub Pages avec CI/CD GitHub Actions (Déploiement automatisé : dès qu'on merge sur la branche `main`, l'action se déclenche, build l'application et met à jour GitHub Pages).
-
-### UX Design Requirements
-
-UX-DR1: Implémentation du système de couleurs "Zen" (background: #F9FAFB, accent: #6366F1, success: #10B981) sans utiliser de rouge "alerte".
-UX-DR2: Développement des composants "Task Cards" avec checkboxes rondes et métadonnées en tags.
-UX-DR3: Développement des composants "Time Blocks" en tant que conteneurs visuels colorés par catégorie.
-UX-DR4: Développement du champ persistant "Progressive Input" pour le vidage de tête rapide.
-UX-DR5: Implémentation de transitions douces (fade-in, slide-up) à la validation d'une tâche.
-UX-DR6: Pré-remplissage des données de départ (Onboarding sans écran vide).
-
-### FR Coverage Map
-
-- FR1: Epic 1 - Saisie mitraillette dans le Dépôt
-- FR2: Epic 1 - Enrichissement des tâches à la création
-- FR3: Epic 3 - Suggestion d'enrichissement sur report
-- FR4: Epic 2 - Modèles de Journées types
-- FR5: Epic 2 - Plages horaires typées
-- FR6: Epic 1 - Création de catégories libres
-- FR7: Epic 1 - Checklists internes (Prérequis)
-- FR8: Epic 1 - Niveaux de priorité
-- FR9: Epic 3 - Saut de cycle (Amnésie bienveillante)
-- FR10: Epic 4 - Moteur de suggestion
-- FR11: Epic 2 - Vue Aujourd'hui
-- FR12: Epic 4 - Vue Semaine et Export
-- FR13: Epic 2 - Planification et duplication manuelle
-- FR14: Epic 3 - Drag & Drop et Swipe-to-edit
-
-## Epic List
+Les exigences proviennent du **PRD** (`prd.md`, sections 3.x fonctionnelles et 4.x non-fonctionnelles) et des **4 Issues d'amélioration** soumises par l'utilisateur test après le test terrain de la V1 :
 
-### Epic 1: L'Inbox et le "Vidage de tête" (Le Dépôt)
-L'utilisateur peut se décharger mentalement en enregistrant des tâches instantanément, et les enrichir plus tard avec des catégories, priorités et checklists.
-**FRs covered:** FR1, FR2, FR6, FR7, FR8
+| Issue | Sujet | Niveau (PRD §6) |
+| --- | --- | --- |
+| **#4** | Navigation temporelle vers les semaines futures (S+4) | 1 — Critique / Bloquant |
+| **#5** | Dépôt (backlog) accessible depuis la vue Semaine | 1 — Critique / Bloquant |
+| **#6** | Catégorisation / priorisation plus lisible des tâches | 2 — Majeur |
+| **#7** | Routines et Journées types réellement exploitables | 2 — Majeur |
 
-### Epic 2: La Structure du temps (Les Journées Types)
-L'utilisateur peut créer des routines via des Journées Types, structurer ses journées avec des Plages Horaires, et planifier sa semaine facilement.
-**FRs covered:** FR4, FR5, FR11, FR13
+---
 
-### Epic 3: Le Moteur d'Amnésie Bienveillante
-L'utilisateur ne subit aucune culpabilité. Le système gère les échecs et repousse intelligemment les tâches manquées au prochain créneau cohérent de leur catégorie.
-**FRs covered:** FR3, FR9, FR14
+## Convention de statut
 
-### Epic 4: Vue d'Ensemble, Suggestions et Sauvegardes
-L'utilisateur peut prendre du recul sur sa semaine, combler les temps morts intelligemment via le moteur de suggestion et sécuriser ses données en JSON.
-**FRs covered:** FR10, FR12
-**NFRs covered:** NFR7, NFR8, NFR9
-**AR covered:** AR5
+Ce document est la **source de vérité unique** des epics et stories. Il conserve l'historique complet : aucune story livrée n'est supprimée. Les stories dont le comportement livré est modifié ou étendu par une story ultérieure sont marquées **`ÉVOLUE VERS X.Y`** — elles restent `DONE` (le code est en place) mais leur spécification n'est plus la référence courante.
 
-<!-- Repeat for each epic in epics_list (N = 1, 2, 3...) -->
+| Marqueur | Signification |
+| --- | --- |
+| `[DONE]` | Livrée, spécification toujours en vigueur |
+| `[DONE — ÉVOLUE VERS X.Y]` | Livrée, mais son comportement est remplacé/étendu par la story X.Y (spécification dépréciée) |
+| `[IN-PROGRESS]` | Implémentation en cours ou en attente de clôture |
+| `[READY-FOR-DEV]` | Story rédigée, contexte compilé, prête à développer |
+| `[BACKLOG]` | Identifiée, story non encore rédigée |
 
-## Epic 1: L'Inbox et le "Vidage de tête" (Le Dépôt)
+---
 
-L'utilisateur peut se décharger mentalement en enregistrant des tâches instantanément, et les enrichir plus tard avec des catégories, priorités et checklists.
+## 🗄️ PARTIE 1 — HISTORIQUE LIVRÉ (V1)
 
-### Story 1.1: Saisie "Mitraillette" de Tâches Simples (Le Dépôt)
+*Reconstitué depuis `implementation-artifacts/` et l'historique git le 2026-07-28. Ne pas redévelopper.*
 
-As a Utilisateur fatigué,
-I want taper rapidement mes tâches dans un champ persistant et valider d'une touche,
-So that je me vide l'esprit en quelques secondes sans friction.
+### Epic 1 : Le Dépôt et le « Vidage de tête » — `done`
 
-**Acceptance Criteria:**
+Permettre à l'utilisateur de vider son esprit sans friction, puis d'enrichir ses tâches à la carte.
+*Couvre PRD §3.1 (saisie et enrichissement progressif) et §3.3 (checklists internes).*
 
-**Given** je suis sur la vue "Dépôt" (après initialisation du projet React/Vite AR1 et configuration de Dexie.js AR2)
-**When** je tape un texte et que j'appuie sur "Entrée"
-**Then** la tâche est sauvegardée immédiatement en base locale avec une transition douce (UX-DR5)
-**And** le champ reste actif, vidé, prêt à recevoir la tâche suivante.
+**Story 1.1 : Saisie « Mitraillette » de Tâches Simples (Le Dépôt)** `[DONE]`
+As a Utilisateur fatigué, I want taper rapidement mes tâches dans un champ persistant et valider d'une touche, So that je me vide l'esprit en quelques secondes sans friction.
+→ Inclut l'initialisation React/Vite et la mise en place de Dexie.js (IndexedDB, AD-1).
+*Fichiers : `ProgressiveInput.jsx`, `TaskList.jsx`, `TaskCard.jsx`, `db.js` — spec de correction associée : `spec-1-1-corrections-findings-revue.md`.*
 
-### Story 1.2: Environnement de Test Local (Devcontainer & Docker-compose)
+**Story 1.2 : Environnement de dev local (devcontainer + docker-compose)** `[DONE]`
+Chore d'infrastructure : image Node 22 partagée entre `docker-compose.yml` et le devcontainer VS Code, serveur Vite exposé sur le port 5173.
+*Traçé sous `spec-1-2-environnement-de-test-local.md` (route one-shot).*
 
-As a Développeur,
-I want un environnement devcontainer et un fichier docker-compose configurés,
-So that je puisse développer et tester l'application en local dans un environnement isolé et standardisé.
+**Story 1.3 : Enrichissement des tâches (Priorité et Catégorie)** `[DONE]`
+As a Utilisateur, I want pouvoir modifier une tâche du Dépôt pour lui ajouter une catégorie et un niveau de priorité, So that je prépare la tâche pour qu'elle puisse être planifiée dans ma semaine.
+→ A livré l'échelle de priorité `must` / `should` / `could` (`src/constants/priority.js`) **et** l'ouverture de la fiche par swipe-to-edit (`TaskCard.jsx`).
+> ✅ **Marqueur de dépréciation retiré le 2026-07-28.** Cette story était marquée « évolue vers 7.1, 7.2 ». L'Epic 7 ayant été supprimée (aucune exigence source), sa spécification **reste pleinement en vigueur**.
 
-**Acceptance Criteria:**
-**Given** le dépôt du projet
-**When** je lance le projet avec docker-compose ou que j'ouvre le devcontainer
-**Then** l'environnement de développement s'initialise avec tous les outils nécessaires (Node.js, Vite, etc.)
-**And** l'application locale tourne sur un port exposé et accessible via mon navigateur local.
+**Story 1.4 : Checklists internes (Prérequis)** `[DONE]`
+As a Utilisateur, I want pouvoir ajouter une liste de sous-étapes textuelles à une tâche, So that je n'oublie pas les prérequis nécessaires pour accomplir cette tâche.
+*Couvre PRD §3.3 (prérequis simplifiés).*
 
-### Story 1.3: Enrichissement des tâches (Priorité et Catégorie)
+> **Rétrospective Epic 1 :** `epic-1-retro.md` — statut `done`.
 
-As a Utilisateur,
-I want pouvoir modifier une tâche du Dépôt pour lui ajouter une catégorie et un niveau de priorité,
-So that je prépare la tâche pour qu'elle puisse être planifiée dans ma semaine.
+---
 
-**Acceptance Criteria:**
+### Epic 2 : La Structure du temps (Les Journées Types) — `done`
 
-**Given** j'ai une tâche dans mon Dépôt
-**When** j'ouvre ses détails
-**Then** je peux créer/sélectionner une catégorie (FR6) et choisir une priorité parmi les 3 niveaux (Non négociable, Reportable, Pas obligé)
-**And** la carte de la tâche (Task Card) se met à jour en affichant ces métadonnées sous forme de tags (UX-DR2).
+Créer des routines via des Journées Types, structurer les journées avec des Plages Horaires, planifier la semaine.
+*Couvre PRD §3.2.*
 
-### Story 1.4: Checklists internes (Prérequis)
+**Story 2.1 : Création de Modèles de Journées et Plages Horaires** `[DONE — ÉVOLUE VERS 6.1]`
+As a Utilisateur, I want créer des « Journées types » (ex: Télétravail) contenant des « Plages horaires » liées à mes catégories, So that je prépare la trame de mes journées.
+*Fichiers : `ConfigurationView.jsx`, tables Dexie `dayTemplates` / `timeBlocks` / `categories` (db v4).*
+> ⚠️ **Déprécié partiellement :** la **création** est livrée ; la **gestion** (modification / suppression de modèles et de plages) est explicitement différée (`deferred-work.md`) et reprise par la **Story 6.1**.
 
-As a Utilisateur,
-I want pouvoir ajouter une liste de sous-étapes textuelles à une tâche,
-So that je n'oublie pas les prérequis nécessaires pour accomplir cette tâche.
+**Story 2.2 : Planification d'une Semaine et Duplication** `[DONE — ÉVOLUE VERS 5.3]`
+As a Utilisateur, I want assigner mes « Journées types » à des dates du calendrier, So that ma semaine se structure sans effort.
+*Fichiers : `PlanningView.jsx`, table `plannedDays` (db v5, index unique `&date` en v7 — AD-5, AD-7).*
+> ⚠️ **Déprécié partiellement :** l'assignation est livrée. La **Story 5.3** en reprend le périmètre depuis la vue Semaine, et retire l'onglet « Planification » dédié.
 
-**Acceptance Criteria:**
+**Story 2.3 : Vue Aujourd'hui et Peuplement Initial (Onboarding)** `[DONE]`
+As a Nouvel Utilisateur, I want voir une journée type immédiatement à l'ouverture de l'application, So that je comprends l'outil sans configuration préalable.
+*Fichiers : `TodayView.jsx`, `services/onboarding.js`.*
 
-**Given** je consulte les détails d'une tâche
-**When** j'ajoute un élément textuel de checklist
-**Then** cet élément s'affiche sous la tâche avec sa propre case à cocher
-**And** je peux cocher indépendamment chaque élément de la checklist.
+> **Rétrospective Epic 2 :** `epic-2-retro-2026-07-05.md` — statut `done`.
+> **Spec associée :** `_bmad-output/specs/spec-epic-2-journees-types/SPEC.md`.
 
-## Epic 2: La Structure du temps (Les Journées Types)
+---
 
-L'utilisateur peut créer des routines via des Journées Types, structurer ses journées avec des Plages Horaires, et planifier sa semaine facilement.
+### Epic 3 : Le Moteur d'Amnésie Bienveillante — `done`
 
-### Story 2.1: Création de Modèles de Journées et Plages Horaires
+Protéger l'utilisateur de l'effet boule de neige : les tâches ratées ne s'accumulent jamais.
+*Couvre PRD §3.4 et §3.8 (drag & drop).*
 
-As a Utilisateur,
-I want créer des "Journées types" (ex: Télétravail) contenant des "Plages horaires" liées à mes catégories,
-So that je définis des routines réutilisables qui structurent mon temps.
+**Story 3.1 : Manipulation et Affectation des Tâches (Drag & Drop)** `[DONE]`
+As a Utilisateur, I want pouvoir glisser-déposer des tâches de mon Dépôt vers les plages horaires de ma journée, So that je m'engage facilement à accomplir ces tâches aujourd'hui.
+> ✅ **Marqueur de dépréciation retiré le 2026-07-28.** Cette story était marquée « évolue vers 6.3 », lorsque les routines étaient spécifiées comme un clonage au drag & drop. Le modèle retenu attache désormais les routines aux Journées Types (Story 6.2) : le drag & drop conserve son comportement de **déplacement**, sans cas particulier.
 
-**Acceptance Criteria:**
+**Story 3.2 : Le Saut de Cycle (Amnésie Bienveillante)** `[DONE]`
+As a Utilisateur, I want que les tâches ratées soient repoussées à la prochaine plage cohérente, So that je ne me réveille jamais avec des listes anxiogènes de tâches en retard.
+*Fichiers : `services/cycleJump.js` — invariants AD-3 (repli vers le Dépôt) et AD-4.*
 
-**Given** je suis dans la vue Configuration
-**When** je crée un modèle de journée
-**Then** je peux y ajouter plusieurs plages horaires en définissant l'Heure de début, l'Heure de fin, et la Catégorie
-**And** les plages horaires s'affichent sous forme de conteneurs visuels (UX-DR3)
-**And** le système empêche les erreurs de saisie (heure de fin antérieure au début) et signale les chevauchements de plages horaires.
+**Story 3.3 : Suggestions d'enrichissement sur report** `[DONE]`
+As a Utilisateur, I want que le système m'aide à catégoriser une tâche du Dépôt que je n'arrête pas de repousser, So that la tâche puisse intégrer le mécanisme de Saut de Cycle.
+*Couvre PRD §3.1 (enrichissement contextuel au report).*
 
-### Story 2.2: Planification d'une Semaine et Duplication
+> **Rétrospective Epic 3 :** `epic-3-retro-2026-07-06.md` — statut `done`.
+> ⚠️ **5 action items encore ouverts** (voir `sprint-status.yaml`), dont « Résorber les orphelins `plannedDayId` » qui devait être traité **avant** la Story 4.1 et ne l'a pas été.
 
-As a Utilisateur,
-I want assigner mes "Journées types" à des dates du calendrier,
-So that mes routines deviennent un plan d'action réel.
+---
 
-**Acceptance Criteria:**
+## 🚧 PARTIE 2 — EPIC EN COURS
 
-**Given** je suis sur la vue de planification
-**When** j'assigne une journée type à une date (ex: Lundi)
-**Then** le système génère la structure de la journée pour cette date exacte en base locale
-**And** si une journée était déjà planifiée à cette date, le système demande confirmation avant d'écraser l'existante
-**And** je peux utiliser un bouton pour dupliquer l'organisation de la semaine en cours sur la semaine suivante (FR13).
+### Epic 4 : Vue d'Ensemble, Suggestions et Sauvegardes — `in-progress`
 
-### Story 2.3: Vue Aujourd'hui et Peuplement Initial (Onboarding)
+Prendre du recul sur la semaine, combler les temps morts, sécuriser les données.
+*Couvre PRD §3.5 (moteur de suggestion), §3.6 (vue hebdo + export), §4.1 (PWA), §4.2 (sauvegarde et récupérabilité).*
 
-As a Nouvel Utilisateur,
-I want voir une journée type immédiatement à l'ouverture de l'application,
-So that je sais quoi faire sans avoir l'angoisse de la page blanche.
+**Story 4.1 : Vue Semaine et Export** `[DONE — ÉVOLUE VERS 5.1, 5.2]`
+As a Utilisateur, I want une vue synthétique de ma semaine que je peux imprimer/exporter, So that je prends du recul sur mon organisation.
+*Fichiers : `WeekView.jsx`, `services/weekRange.js` (AD-6), export via `window.print()`.*
+> ⚠️ **Déprécié partiellement :** la vue est figée sur la semaine courante et n'affiche pas le Dépôt. Les **Stories 5.1 et 5.2** lèvent ces deux limitations (Issues #4 et #5).
 
-**Acceptance Criteria:**
+**Story 4.2 : Moteur de Suggestion (Le Bouton Magique)** `[DONE]`
+As a Utilisateur, I want qu'on me propose quoi faire dans une plage horaire creuse, So that je n'ai pas à décider.
+*Fichiers : `services/suggestionEngine.js`, `constants/priority.js`.*
+> ⚠️ Un finding de revue reste **non tranché** : « Condition d'affichage du bouton — divergence spec vs BDD » (`deferred-work.md`, 2026-07-08).
 
-**Given** j'ouvre l'application pour la toute première fois
-**Then** le système génère silencieusement un modèle "Journée Standard" et l'assigne à la date d'aujourd'hui (UX-DR6)
-**And** la vue "Aujourd'hui" affiche les plages horaires prêtes à recevoir des tâches de l'Inbox (FR11) via une sélection manuelle basique (bouton d'affectation)
-**And** les jours suivants, cette vue affiche la journée planifiée courante ou invite clairement à planifier si aucune n'existe.
+**Story 4.3 : Sécurité et Sauvegarde (Import/Export JSON)** `[IN-PROGRESS]`
+As a Utilisateur, I want pouvoir sauvegarder ma base de données locale dans un fichier, et la restaurer, So that je ne perds jamais mon organisation.
+*Fichiers : `services/backupService.js`, section « Sauvegarde & Restauration » de `ConfigurationView.jsx`.*
+> 📌 **Toutes les tâches de la story sont cochées** et le code est en place ; seule la **clôture** (revue + passage à `done`) reste à faire. Branche courante : `epic-4`.
 
-## Epic 3: Le Moteur d'Amnésie Bienveillante
+**Story 4.4 : Intégration PWA et Hors-ligne** `[BACKLOG]`
+As a Utilisateur, I want installer l'application sur mon écran d'accueil et l'utiliser sans réseau, So that elle se comporte comme une application native.
+*Couvre PRD §4.1 et §3.7 — `vite-plugin-pwa` (manifest + service worker).*
+> ⚠️ **Non implémentée :** `vite-plugin-pwa` n'est ni installé ni configuré, alors que l'ARCHITECTURE-SPINE l'annonce dans sa Stack. Story non rédigée.
 
-L'utilisateur ne subit aucune culpabilité. Le système gère les échecs et repousse intelligemment les tâches manquées au prochain créneau cohérent de leur catégorie.
+**Story 4.5 : Récupération d'une Base de Données Corrompue** `[DONE]`
+As a Utilisateur, I want ne jamais rester bloqué sur un écran vide si ma base locale est illisible, So that je peux toujours repartir sur un état sain.
+*Fichiers : `db.js` (`resetDatabase()`), écran de récupération dans `App.jsx` — invariant AD-5. Couvre PRD §4.2.*
+> 📌 Implémentée sans fichier de story dédié (livrée en cours d'Epic 4).
 
-### Story 3.1: Manipulation et Affectation des Tâches (Drag & Drop)
+**Story 4.6 : Déploiement Continu (CI/CD GitHub Pages)** `[DONE]`
+Build et déploiement automatiques sur GitHub Pages à chaque push sur `main`.
+*Fichier : `.github/workflows/deploy.yml`.*
+> 📌 Implémentée sans fichier de story dédié.
 
-As a Utilisateur,
-I want pouvoir glisser-déposer des tâches de mon Dépôt vers les plages horaires de ma journée,
-So that je m'engage facilement à accomplir ces tâches aujourd'hui.
+**Story 4.7 : Fiabilisation des Écritures et Robustesse Tactile** `[BACKLOG]`
+Rétro-appliquer l'invariant **AD-7** (garde UI `isBusy` + contrainte d'unicité au schéma) à **tous** les chemins d'écriture existants, et garantir que swipe/drag n'interceptent jamais les clics de base (hitbox 44×44 px, PRD §4.3).
+> ⚠️ **Story transverse non rédigée.** Elle porte sur du code déjà écrit dans les Epics 1 à 4 — le report augmente la dette à chaque nouvelle story.
 
-**Acceptance Criteria:**
+> **Rétrospective Epic 4 :** non réalisée.
 
-**Given** je vois ma vue "Aujourd'hui"
-**When** je maintiens une tâche de l'Inbox et la lâche dans une plage horaire
-**Then** la tâche s'attache à cette plage (FR14)
-**And** si le dépôt (drop) est invalide ou hors cible, la tâche reprend sa place initiale
-**And** je peux la faire glisser vers la gauche (Swipe-to-edit) pour l'annuler et la renvoyer au Dépôt.
+---
 
-### Story 3.2: Le Saut de Cycle (Amnésie Bienveillante)
+## 🚀 PARTIE 3 — NOUVELLES EPICS (V2, Issues #4 à #7)
 
-As a Utilisateur,
-I want que les tâches ratées soient repoussées à la prochaine plage cohérente,
-So that je ne me réveille jamais avec des listes anxiogènes de tâches en retard.
+### Epic 5 : Refonte de la Planification (Issues #4 & #5) — `in-progress`
 
-**Acceptance Criteria:**
+Faire de la vue Semaine le véritable poste de pilotage de la planification hebdomadaire : vision long terme sans jamais perdre le Dépôt de vue. **Niveau 1 — Critique** : ces deux manques empêchent aujourd'hui la session de planification du dimanche soir, qui est la promesse principale de l'outil.
+*Couvre PRD §3.6 (navigation temporelle + accès au dépôt). Remplace l'« Epic A » (voir Annexe A).*
 
-**Given** la journée s'est terminée avec des tâches "Reportables" non cochées
-**When** la date système bascule au lendemain
-**Then** le système cherche la prochaine plage horaire planifiée (dans le futur) correspondant à la catégorie de la tâche et l'y déplace silencieusement (FR9)
-**And** s'il ne trouve aucune journée planifiée pour cette catégorie dans le futur, la tâche retourne gentiment dans l'Inbox (AR3).
+**Story 5.1 : Navigation Temporelle S+4 (Issue #4)** `[READY-FOR-DEV]`
+As a Utilisateur, I want naviguer dans le futur (jusqu'à 4 semaines) sur ma vue Semaine, So that je peux préparer mon planning mensuel.
 
-### Story 3.3: Suggestions d'enrichissement sur report
+**Acceptance Criteria :**
+- **Given** je suis sur la vue Semaine **When** je clique sur « Semaine suivante » / « Semaine précédente » **Then** la grille des sept jours de la semaine cible est **calculée à l'affichage**.
+- **Given** un jour de la semaine affichée qui n'a pas de `PlannedDay` en base **Then** ce jour apparaît vide et **aucune écriture n'est déclenchée** par la navigation (invariant **AD-2 — Planification Manuelle Isolée**).
+- Des contrôles de navigation explicites (boutons ou sélecteur de date) sont présents et respectent la hitbox 44×44 px.
+- La navigation vers l'avant fonctionne sans friction jusqu'à **au moins S+4**.
+- **Given** je suis sur la semaine courante **Then** le contrôle « Semaine précédente » est désactivé : la navigation vers le passé n'est pas proposée. Un bouton « Aujourd'hui » permet de revenir à la semaine courante depuis n'importe quelle semaine future.
+- Les composants de liste de tâches acceptent un formatage générique (anticipation du polymorphisme des routines, Epic 6).
 
-As a Utilisateur,
-I want que le système m'aide à catégoriser une tâche du Dépôt que je n'arrête pas de repousser,
-So that la tâche puisse intégrer le mécanisme de Saut de Cycle.
+> ✅ **Conflit AD-2 résolu le 2026-07-28.** Le libellé initial du critère (« la base locale génère les jours à la volée ») contredisait l'invariant AD-2. La navigation est désormais spécifiée comme purement calculatoire : elle n'écrit jamais en base. Cette résolution était déjà portée par le fichier de story `5-1-navigation-temporelle-s-4.md` (section *Architecture Compliance*), mais pas par l'epic — c'est le décalage qui est corrigé ici.
+>
+> ✅ **Borne passée tranchée le 2026-07-28 :** la navigation s'arrête à la **semaine courante**. Motif : l'outil repose sur l'amnésie bienveillante — il ne confronte jamais l'utilisateur à ses semaines écoulées et à ce qui n'y a pas été fait. Aucune des quatre issues ne demande d'accès au passé ; l'Issue #4 ne parle que de « programmer sur le mois » à venir. Décision réversible si un retour utilisateur l'exige.
 
-**Acceptance Criteria:**
+**Story 5.2 : Affichage du Dépôt sur la Vue Semaine (Issue #5)** `[BACKLOG]`
+As a Utilisateur, I want garder un œil sur mon Dépôt pendant que je planifie sur la Semaine, So that je glisse-dépose sans changer d'écran.
 
-**Given** une tâche sans catégorie stagne dans le Dépôt depuis plus de 48 heures
-**When** j'ouvre l'application
-**Then** l'interface me suggère discrètement, via un indicateur visuel, d'assigner une catégorie à cette tâche (FR3).
+**Acceptance Criteria :**
+- **Given** la vue Semaine **Then** le Dépôt (backlog) reste visible sur le côté (desktop) ou accessible via un tiroir/modal fluide (mobile).
+- Le glisser-déposer d'une tâche du Dépôt vers un jour de la semaine sauvegarde l'affectation (`plannedDayId`).
+- L'interface est responsive : côte-à-côte sur desktop, tiroir sur mobile.
 
-## Epic 4: Vue d'Ensemble, Suggestions et Sauvegardes
+**Story 5.3 : Assignation d'une Journée Type depuis la Vue Semaine** `[BACKLOG]`
+As a Utilisateur, I want assigner une Journée Type à une date directement depuis la vue Semaine, So that je structure mon mois sans changer d'écran.
 
-L'utilisateur peut prendre du recul sur sa semaine, combler les temps morts intelligemment via le moteur de suggestion et sécuriser ses données en JSON.
+**Acceptance Criteria :**
+- **Given** la vue Semaine **When** j'assigne une Journée Type à un jour donné **Then** le système instancie la structure (Plages Horaires) en base locale.
+- L'assignation fonctionne sur les semaines futures atteintes via la navigation de la Story 5.1.
+- L'onglet « Planification » est **retiré de la navigation** : la vue Semaine devient l'unique point d'entrée de l'assignation. L'application revient à **4 onglets** (Aujourd'hui, Semaine, Dépôt, Configuration), conformément à `EXPERIENCE.md` §2.
+- Aucune fonctionnalité de `PlanningView.jsx` n'est perdue au passage — la duplication de semaine notamment reste accessible.
 
-### Story 4.1: Vue Semaine et Export
+> 📌 **Anciennement Story 6.2, déplacée dans l'Epic 5 le 2026-07-28** (décision produit). Le mécanisme d'assignation est déjà livré par la Story 2.2 (`PlanningView.jsx`) ; le delta réel est son exposition depuis la vue Semaine, ce qui en fait une dépendance stricte de l'Epic 5. Le déplacement résout du même coup l'écart d'architecture de l'information : un 5ᵉ onglet existait dans le code sans exister dans l'UX.
 
-As a Utilisateur,
-I want voir ma semaine d'un coup d'œil et pouvoir l'exporter,
-So that j'ai une synthèse claire et imprimable de mon planning.
+---
 
-**Acceptance Criteria:**
+### Epic 6 : Le Moteur de Routines et Journées Types (Issue #7) — `backlog`
 
-**Given** je suis sur l'onglet "Semaine"
-**Then** je vois une synthèse de toutes mes journées prévues pour la semaine en cours
-**And** je dispose d'un bouton "Export" qui génère une vue imprimable (PDF/Impression système) du planning de la semaine (FR12).
+Rendre les Journées Types réellement exploitables dans la durée et supprimer la corvée de replanifier chaque jour les tâches répétitives.
+*Couvre PRD §3.3 (tâches récurrentes / routines) — invariants AD-9 (routines par instanciation) et AD-4 (tâches intemporelles). Remplace l'« Epic B » annoncée mais jamais rédigée (voir Annexe A).*
 
-### Story 4.2: Moteur de Suggestion (Le Bouton Magique)
+> **Citation de l'Issue #7 (source) :** « Ces tâches doivent pouvoir : **être planifiées dans les journées type** ; être cochées comme "réalisée" dans la journée, sans pour autant disparaître du dépôt et des journées suivantes. […] sinon l'utilisateur perd du temps et de l'énergie à les planifier tous les jours. »
 
-As a Utilisateur,
-I want que le système me suggère des tâches pertinentes pour mes plages horaires vides ou en cours,
-So that je ne perds pas de temps à chercher quoi faire.
+**Story 6.1 : Gestion complète des Journées Types et Plages Horaires** `[BACKLOG]`
+As a Utilisateur, I want pouvoir **modifier et supprimer** mes Journées Types et leurs Plages Horaires, So that mes modèles suivent l'évolution de mon mode de vie.
 
-**Acceptance Criteria:**
+**Acceptance Criteria :**
+- **Given** la vue Configuration **When** je modifie ou supprime un modèle / une plage **Then** le changement s'enregistre localement.
+- La suppression d'un modèle ou d'une plage ne laisse **aucune tâche orpheline** (`plannedDayId` / `timeBlockId` pointant vers une entité disparue).
+- Une confirmation explicite est demandée avant toute suppression destructive.
 
-**Given** une plage horaire est en cours et n'est pas remplie
-**When** je clique sur le bouton "Que pourrais-je faire ?"
-**Then** le système analyse les tâches de l'Inbox
-**And** il me suggère des tâches en filtrant par la catégorie de la plage, mais aussi en priorisant selon la priorité de la tâche et son état de préparation (checklist complète) (FR10).
+> 📌 **Périmètre recadré lors de la fusion du 2026-07-28.** La rédaction initiale (« créer des modèles nommés avec des plages horaires ») était **déjà entièrement livrée par la Story 2.1**. Seule la partie *gestion* (modification/suppression), explicitement différée en Epic 2, reste à faire. Elle recoupe l'action item ouvert de la rétro Epic 3 sur les orphelins `plannedDayId`.
 
-### Story 4.3: Sécurité et Sauvegarde (Import/Export JSON)
+**Story 6.2 : Attacher une Routine à une Journée Type** `[BACKLOG]`
+As a Utilisateur, I want marquer une tâche comme « Routine » et l'attacher à une plage horaire d'une Journée Type, So that elle soit planifiée automatiquement chaque fois que j'utilise ce modèle, sans que j'aie à y repenser.
 
-As a Utilisateur,
-I want pouvoir sauvegarder ma base de données locale dans un fichier, et la restaurer,
-So that je ne perds jamais mon organisation.
+**Acceptance Criteria :**
+- **Given** une tâche du Dépôt **When** je la marque comme « Routine » **Then** elle reste indéfiniment dans le Dépôt et n'en sort jamais, quelles que soient ses planifications.
+- **Given** la vue Configuration, une Journée Type et ses Plages Horaires **When** j'attache une Routine à une Plage Horaire **Then** l'association est enregistrée localement sur le **modèle**, pas sur une date.
+- **Given** une Journée Type portant des Routines **When** j'assigne ce modèle à une date (création d'un `PlannedDay`, y compris via la duplication de semaine de la Story 2.2) **Then** le système instancie un clone de chaque Routine attachée (`isRoutine: false`, `sourceRoutineId` renseigné, `plannedDayId` et `timeBlockId` affectés).
+- **Given** un clone de Routine dans ma journée **When** je le coche comme réalisé **Then** seul le clone est complété : la Routine source reste intacte dans le Dépôt et sera de nouveau instanciée à la prochaine occurrence du modèle.
+- Modifier un clone n'altère jamais la Routine source.
+- Le modèle de données évolue via une migration Dexie **additive** (AD-5) : `isRoutine` et `sourceRoutineId` sur `TASK`, plus une table d'association entre `TASK` (routine) et `TIME_BLOCK`.
+- **AD-2 préservé :** l'instanciation n'a lieu qu'au moment d'une action explicite de l'utilisateur (assignation d'un modèle à une date). Aucun `PlannedDay` ni clone n'est généré de façon autonome.
+- **Given** un clone de Routine non coché à la fin de sa plage horaire **Then** il disparaît silencieusement de la journée et **n'entre pas dans le Saut de Cycle** (Story 3.2 / AD-3). Aucune trace, aucun report, aucun décompte.
 
-**Acceptance Criteria:**
+> 🔄 **Anciennement Story 6.3, redéfinie le 2026-07-28** (décision produit, après relecture de l'Issue #7 à la source). La rédaction précédente spécifiait un clonage par **drag & drop d'une routine vers un jour**, c'est-à-dire une replanification manuelle à chaque occurrence — exactement ce que l'Issue #7 demande d'éliminer (« sinon l'utilisateur perd du temps et de l'énergie à les planifier tous les jours »). Le PRD §3.3 était, lui, fidèle à l'issue : « planifiées **dans les journées types** ». L'invariant **AD-9** a été réécrit en conséquence.
+>
+> ✅ **Sort du clone non coché tranché le 2026-07-28 :** disparition silencieuse, **sans** saut de cycle. Le motif est autant technique que philosophique. Faire sauter le cycle à un clone de routine créerait un **doublon** : le clone reporté atterrirait sur une plage future où le modèle réinstanciera de toute façon une occurrence neuve. L'utilisateur verrait deux fois « vider le lave-vaisselle » le même jour — soit exactement l'accumulation que l'amnésie bienveillante existe pour empêcher. Une routine ratée n'est pas une dette : la prochaine occurrence arrive d'elle-même.
 
-**Given** je suis dans la vue "Configuration"
-**When** je clique sur "Sauvegarder"
-**Then** le système génère un fichier `.json` de l'intégralité de la base IndexedDB (NFR4)
-**And** quand j'utilise la fonction "Restaurer" avec un fichier `.json` valide, alors la base est remplacée par le contenu du fichier.
+---
 
-### Story 4.4: Intégration PWA et Hors-ligne
+### ~~Epic 7 : Catégorisation et Priorisation~~ — **SUPPRIMÉE le 2026-07-28**
 
-As a Utilisateur Mobile,
-I want pouvoir installer l'application sur mon écran d'accueil et l'utiliser hors-ligne,
-So that j'y accède comme à une application native, même dans les transports.
+**Motif :** epic construite sur une exigence inexistante. L'Issue #6 n'est pas une demande de fonctionnalité — c'est une proposition de **processus de triage du backlog** adressée au Product Owner :
 
-**Acceptance Criteria:**
+> « as-tu déjà défini une gradation des "issues" pour gérer la priorisation ? Sinon, je te propose de convenir de niveaux de gravité […] niveau 1 : critique/bloquant […] niveau 2 : majeur/essentiel […] niveau 3 : amélioration significative »
 
-**Given** je visite l'URL de l'application via mon navigateur
-**Then** un manifeste PWA valide est détecté, permettant l'installation ("Add to Home Screen")
-**And** un Service Worker (via `vite-plugin-pwa`) met en cache les assets statiques pour que l'application s'ouvre même sans connexion réseau (NFR1).
+Cette proposition a été acceptée et correctement absorbée dans le **PRD §6 (Gouvernance et Priorisation des Issues)** et dans la contrainte n°19 du SPEC. Aucune des quatre issues ne demande de modifier les niveaux de priorité des tâches ni le comportement du swipe.
 
-### Story 4.5: Récupération d'une Base de Données Corrompue
+**Conséquences :**
+- L'échelle de priorité des tâches reste celle du PRD §3.4 : **Non négociable / Reportable / Vraiment pas obligé** (`must` / `should` / `could`, `src/constants/priority.js`). Aucun renommage, aucune migration de données, aucun impact sur `cycleJump.js` ni `suggestionEngine.js`.
+- Le swipe-to-edit reste tel que livré par la Story 1.3.
+- La **Story 1.3** — seule à porter un marqueur « évolue vers 7.1, 7.2 » — redevient `[DONE]` sans réserve.
 
-As a Utilisateur,
-I want que l'application me propose de réinitialiser ma base locale si elle ne peut plus s'ouvrir,
-So that je ne reste jamais bloqué sur un écran vide sans solution.
+Voir **Annexe C** pour la traçabilité complète.
 
-**Acceptance Criteria:**
+---
 
-**Given** l'application tente d'ouvrir la base IndexedDB au démarrage (`db.open()`)
-**When** l'ouverture échoue (migration avortée, store corrompu, erreur inattendue)
-**Then** un écran de récupération s'affiche à la place d'un écran vide, avec un message clair expliquant la situation (NFR7)
-**And** un bouton "Réinitialiser la base locale" est proposé, avec un avertissement explicite de perte de données
-**And** après confirmation, la base est réinitialisée et l'application redémarre sur un état sain (onboarding par défaut, cf. Story 2.3).
+## Annexe A — Numérotation « Epic A / B » absorbée
 
-### Story 4.6: Déploiement Continu (CI/CD GitHub Pages)
+Le fichier `epics/epic-a-fondations-planification.md` (créé le 2026-07-28, jamais commité) proposait une numérotation alternative en lettres. Il a été **fusionné puis supprimé** le 2026-07-28. Correspondance conservée pour traçabilité :
 
-As a Utilisateur,
-I want que la dernière version de l'application soit toujours disponible en ligne sans intervention manuelle,
-So that je profite immédiatement des corrections et nouvelles fonctionnalités.
+| Ancienne référence | Sujet | Devient |
+| --- | --- | --- |
+| Epic A — Fondations de la Planification | Correctifs Niveau 1 (Issues #4 & #5) | **Epic 5** |
+| Story A.1 | Affichage du Dépôt sur la Vue Semaine (Issue #5) | **Story 5.2** |
+| Story A.2 | Navigation Temporelle S+4 (Issue #4) | **Story 5.1** |
+| Epic B — Récurrences | Annoncée dans le texte de l'Epic A, **jamais rédigée** | **Epic 6** |
 
-**Acceptance Criteria:**
+---
 
-**Given** une modification de code est fusionnée (merge) sur la branche `main`
-**When** le workflow GitHub Actions se déclenche automatiquement
-**Then** l'application React/Vite est buildée et publiée sur GitHub Pages sans action manuelle (AR5)
-**And** en cas d'échec du build, le déploiement précédent reste servi (pas de mise en ligne d'une version cassée)
-**And** l'URL `pseudo.github.io/RouteIn` sert toujours la dernière version publiée avec succès.
+## Annexe C — Décisions produit du 2026-07-28
 
-### Story 4.7: Fiabilisation des Écritures et Robustesse Tactile
+Prises après relecture des Issues #4 à #7 **à la source** (`github.com/teksaver/rit-asc`), consécutive au rapport de readiness du 2026-07-28.
 
-As a Utilisateur,
-I want que mes actions rapides (saisie mitraillette, clics, swipes) ne créent jamais de doublons ni ne bloquent mes interactions,
-So that je fais confiance à l'application même dans les moments de charge mentale élevée.
+### C.1 — Suppression de l'Epic 7
 
-**Acceptance Criteria:**
+| | |
+| --- | --- |
+| **Constat** | L'Issue #6 (« proposition niveaux de gravité des problèmes signalés ») est une proposition de **processus de triage du backlog**, pas une demande de fonctionnalité. Elle a été correctement absorbée dans le PRD §6 et la contrainte SPEC n°19. |
+| **Erreur d'origine** | La grille « Critique / Essentiel / Amélioration » — qui qualifie la **gravité des issues** — a été relue comme une échelle de priorité des **tâches**, produisant une Epic 7 sans exigence source. |
+| **Décision** | Epic 7 supprimée. Stories 7.1 et 7.2 abandonnées. |
+| **Effets** | Échelle de priorité inchangée (`must` / `should` / `could`). Aucune migration Dexie. `cycleJump.js` et `suggestionEngine.js` intacts. Swipe-to-edit conservé tel que livré en Story 1.3. Marqueurs de dépréciation retirés des Stories 1.3 et 4.1. |
 
-**Given** je presse "Entrée" plusieurs fois très rapidement sur le même texte dans le champ de saisie (Story 1.1)
-**When** les écritures Dexie se déclenchent en rafale
-**Then** une seule tâche est créée en base, protégée par un état `isSubmitting`/`isBusy` et une contrainte d'unicité au niveau du schéma (NFR8 / AD-7)
+### C.2 — Redéfinition du modèle de routines
 
-**And Given** je modifie rapidement plusieurs fois la catégorie ou la priorité d'une tâche (Story 1.3)
-**When** les écritures se chevauchent
-**Then** aucune donnée corrompue ou dupliquée n'est enregistrée
+| | |
+| --- | --- |
+| **Constat** | L'Issue #7 demande que les tâches récurrentes soient « **planifiées dans les journées type** », pour éviter que « l'utilisateur perde du temps et de l'énergie à les planifier tous les jours ». |
+| **Erreur d'origine** | La Story 6.3 spécifiait un clonage déclenché par **drag & drop vers un jour** — soit une replanification manuelle à chaque occurrence, l'inverse du besoin. Le PRD §3.3 était pourtant fidèle à l'issue. |
+| **Décision** | Modèle **routine attachée à une Journée Type**, instanciée lors de l'assignation explicite du modèle à une date. Ex-Story 6.3 → **Story 6.2**, réécrite. Invariant **AD-9** réécrit, ERD complété. |
+| **Effets** | AD-2 préservé (instanciation sur action explicite uniquement). Le drag & drop de la Story 3.1 reste un déplacement simple, sans cas particulier « routine ». Marqueur de dépréciation retiré de la Story 3.1. |
 
-**And Given** j'effectue un geste de swipe-to-edit sur une Task Card (Story 3.1)
-**When** je clique ensuite sur un élément interactif de cette même carte (case à cocher, bouton)
-**Then** le clic est bien reçu et traité — le geste swipe ne bloque jamais l'interaction native (NFR9).
+### C.3 — Absorption de l'onglet « Planification » par la vue Semaine
+
+| | |
+| --- | --- |
+| **Constat** | L'application exposait **5 onglets** alors que `EXPERIENCE.md` §2 en spécifie 4. L'onglet « Planification » (`PlanningView.jsx`, Story 2.2) n'existait dans aucun document UX, et l'ex-Story 6.2 s'apprêtait à en dupliquer la fonction depuis la vue Semaine. |
+| **Décision** | La vue Semaine absorbe l'assignation des Journées Types. L'onglet « Planification » est retiré. Ex-Story 6.2 → **Story 5.3**, déplacée dans l'Epic 5 dont elle dépend entièrement. |
+| **Effets** | Retour à 4 onglets conformes à l'UX. Un seul chemin pour l'assignation. La Story 2.2 est marquée « évolue vers 5.3 ». |
+
+### C.4 — Correspondance de renumérotation
+
+| Ancienne référence | Nouvelle référence |
+| --- | --- |
+| Story 6.2 — Assignation d'une Journée Type depuis la Vue Semaine | **Story 5.3** |
+| Story 6.3 — Routines par Instanciation | **Story 6.2** (redéfinie : routines attachées aux Journées Types) |
+| Story 7.1 — Lisibilité des Niveaux de Priorité | *Abandonnée* |
+| Story 7.2 — Swipe-to-edit et Enrichissement Rapide | *Abandonnée* |
+
+### C.5 — Reste ouvert
+
+- **Densité adaptative** (`DESIGN.md` §4, « vue Aérée / Dense ») : exigence UX orpheline, absente du PRD, du SPEC et de toute epic. L'Epic 7 ayant disparu, elle n'a plus de rattachement possible. À créer comme story autonome ou à retirer de `DESIGN.md`.
+- **Borne de navigation vers le passé** (Story 5.1) : non décidée.
+- **Sort d'un clone de Routine non coché** (Story 6.2) : saut de cycle ou disparition silencieuse ?
+
+Les critères d'acceptation formulés dans les stories A.1 et A.2 (responsive desktop/mobile, contrôles de navigation explicites, formatage générique des listes) ont été **reportés intégralement** dans les Stories 5.1 et 5.2 ci-dessus.
+
+---
+
+## Annexe B — Écarts connus non couverts par une story
+
+Sources : `deferred-work.md` et `sprint-status.yaml` (action items ouverts).
+
+| Écart | Origine | Impact |
+| --- | --- | --- |
+| Orphelins `plannedDayId` après suppression d'un `PlannedDay` | Story 2.2, relevé en revue 3.2 et 4.1 | Tâches invisibles du Dépôt **et** de la vue Semaine — perte fonctionnelle silencieuse. Devait être traité avant 4.1. → couvert par **6.1** |
+| Confusion visuelle case « terminer » / cases de checklist | Test manuel Epic 1 (2026-07-04) | Tâches marquées `completed` par erreur, sans annulation possible ni vue « terminées ». → **non couvert** |
+| Aucune Error Boundary sur les rejets `useLiveQuery` | Systémique, relevé en revue 4.1 | Écran de chargement bloqué indéfiniment si IndexedDB échoue. → partiellement couvert par **4.5** |
+| `vite-plugin-pwa` absent | ARCHITECTURE-SPINE « Deferred » | L'application n'est ni installable ni utilisable hors-ligne, contrairement à PRD §3.7 et §4.1. → **4.4** |
+| Garde `isBusy` + contrainte d'unicité non généralisées (AD-7) | Systémique, Epics 1 à 4 | Doublons possibles sur les chemins d'écriture antérieurs. → **4.7** |
+| Condition d'affichage du Bouton Magique (spec vs BDD) | Revue 4.2 (2026-07-08) | Divergence non arbitrée. → **non couvert** |

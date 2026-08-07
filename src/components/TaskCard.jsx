@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { SlidersHorizontal } from 'lucide-react'
 import { db, UNASSIGNED_PLANNED_DAY_ID } from '../db'
-import { TaskEnrichment, PRIORITY_OPTIONS } from './TaskEnrichment'
+import { PRIORITY_OPTIONS } from '../constants/priority'
+import { TaskEnrichment } from './TaskEnrichment'
 import './TaskCard.css'
 
 const SWIPE_OPEN_THRESHOLD = 60

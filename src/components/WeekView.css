@@ -13,11 +13,63 @@
   justify-content: space-between;
 }
 
+.week-view__title-group {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+}
+
 .week-view__heading {
   margin: 0;
   font-size: 18px;
   font-weight: var(--font-weight-bold);
   color: var(--color-text-primary);
+}
+
+.week-view__nav-button,
+.week-view__today-button {
+  border: none;
+  border-radius: var(--radius-full);
+  min-height: 44px;
+  min-width: 44px;
+  color: var(--color-text-primary);
+  background: var(--color-muted);
+  cursor: pointer;
+  transition: filter 0.2s ease;
+}
+
+.week-view__nav-button:hover:not(:disabled),
+.week-view__today-button:hover:not(:disabled) {
+  filter: brightness(0.95);
+}
+
+.week-view__nav-button:disabled,
+.week-view__today-button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.week-view__nav-button:focus-visible,
+.week-view__today-button:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.week-view__nav-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.week-view__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+}
+
+.week-view__today-button {
+  padding: 0 var(--spacing-lg);
+  font-size: 14px;
 }
 
 .week-view__export {
@@ -177,6 +229,8 @@
    propre, et on déploie la grille sur toute la largeur de la page. */
 @media print {
   .app__nav,
+  .week-view__nav-button,
+  .week-view__today-button,
   .week-view__export {
     display: none;
   }

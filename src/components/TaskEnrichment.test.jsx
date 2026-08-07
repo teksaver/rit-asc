@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { TaskEnrichment } from './TaskEnrichment'
 import { db } from '../db'
@@ -62,6 +62,35 @@ describe('TaskEnrichment', () => {
       const updated = await db.tasks.get(task.id)
       expect(updated.categoryId).toBe(categories[0].id)
     })
+  })
+
+  it('ignores a "mitraillette" double-submit of the new-category form fired before the write resolves', async () => {
+    const transactionSpy = vi.spyOn(db, 'transaction')
+    let resolveTransaction
+    transactionSpy.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveTransaction = resolve
+        }),
+    )
+
+    const task = await addTask()
+    render(<TaskEnrichment task={task} />)
+
+    const input = screen.getByLabelText('Catégorie')
+    fireEvent.change(input, { target: { value: 'Maison' } })
+    const form = input.closest('form')
+    fireEvent.submit(form)
+    expect(input).toBeDisabled()
+
+    // A second rapid submit while the first write is still pending must not
+    // start a second transaction.
+    fireEvent.submit(form)
+    expect(transactionSpy).toHaveBeenCalledTimes(1)
+
+    resolveTransaction()
+    await waitFor(() => expect(input).not.toBeDisabled())
+    expect(transactionSpy).toHaveBeenCalledTimes(1)
   })
 
   it('reuses an existing category instead of creating a duplicate (case-insensitive)', async () => {

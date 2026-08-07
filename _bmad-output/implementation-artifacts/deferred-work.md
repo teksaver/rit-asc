@@ -30,6 +30,15 @@
 
 - Confusion visuelle entre la case "terminer la tâche" (`task-card__checkbox`, le grand cercle à gauche du titre) et les cases de checklist juste en dessous [`src/components/TaskCard.jsx`, `src/components/TaskCard.css`] — repéré en testant manuellement l'Epic 1 : plusieurs tâches ont été marquées `completed` par erreur (clic sur le mauvais cercle), les faisant disparaître instantanément et irréversiblement de la liste "Dépôt" (pas de vue "terminé", pas d'annulation). Pas une perte de données (la tâche reste en base, juste plus affichée), mais un vrai risque UX tant que les deux cases ne sont pas plus distinctes visuellement ou que l'action n'a pas de filet de rattrapage.
 
+## Deferred from: code review of spec-4-4-corrections-findings-revue.md (2026-08-02)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-4-4-corrections-findings-revue.md`
+  summary: `index.html` manque les meta tags iOS `apple-mobile-web-app-capable` / `apple-mobile-web-app-title` pour un mode standalone fiable via "Ajouter à l'écran d'accueil".
+  evidence: Gap pré-existant, non introduit par ce fix (qui n'a ajouté que l'`apple-touch-icon`) ; validation fiable nécessite un test réel sur iOS Safari, hors de portée d'une correction automatisée.
+- source_spec: `_bmad-output/implementation-artifacts/spec-4-4-corrections-findings-revue.md`
+  summary: Aucun `README.md` à la racine du projet ne référence `DEV_NOTES.md` — un nouveau contributeur peut ne jamais le découvrir.
+  evidence: Gap pré-existant (aucun README n'existait avant ce fix) ; créer un README complet dépasse le périmètre de "appliquer les findings pertinents de la 4.4".
+
 ## Deferred from: code review of 2-1-creation-de-modeles-de-journees-et-plages-horaires (2026-07-04)
 
 - Implémentation PWA différée [`ARCHITECTURE-SPINE.md`]
@@ -105,3 +114,47 @@
 ## Deferred from: code review round 4 (2026-07-08) 4-1-vue-semaine-et-export
 
 - Tâches orphelines invisibles si leur `plannedDayId` pointe vers un `PlannedDay` supprimé [src/components/WeekView.jsx, src/components/PlanningView.jsx] — pré-existant, systémique : `performDuplicate` (`PlanningView.jsx`) peut supprimer un `PlannedDay` sans réaffecter/nettoyer les tâches qui le référencent. `WeekView` ne scope ses tâches qu'aux `plannedDayId` des `PlannedDay` actuellement existants pour la semaine, donc une tâche orpheline disparaît silencieusement de la vue (sans apparaître dans la section « sans plage horaire », qui ne couvre que les `timeBlockId` orphelins d'un `plannedDay` existant). Recoupe l'action item ouverte de la rétro Epic 3 : « Résorber les orphelins plannedDayId (réaffecter/nettoyer les tâches à la suppression d'un PlannedDay) avant de démarrer 4.1 » (sprint-status.yaml).
+
+## Deferred from: code review of 4-2-moteur-de-suggestion.md (2026-07-08)
+- Condition d'affichage du bouton (divergence spec vs BDD) — à voir avec la chef!
+
+## Deferred from: code review (patch round) of 5-1-navigation-temporelle-s-4.md (2026-07-30)
+- Transition CSS inopérante sur `.week-view__export` [src/components/WeekView.css] — pré-existant depuis la story 4.1 : `transition: background 0.2s ease` alors que le `:hover` change `filter: brightness(0.92)`, pas `background` — la propriété transitionnée ne correspond à rien de réellement animé, donc le survol du bouton « Exporter » reste instantané. Le même bug venait d'être corrigé sur `.week-view__nav-button`/`.week-view__today-button` dans ce round (transition retargetée sur `filter`), ce qui rend l'incohérence visuelle plus visible juste à côté, mais `.week-view__export` lui-même n'est pas touché par cette story.
+
+## Deferred from: code review of 4-3-securite-et-sauvegarde.md (2026-08-02)
+- Pas d'indicateur de chargement visuel (spinner) pendant l'opération [src/components/ConfigurationView.jsx:346]
+- Absence de suivi de progression pour les bases de données volumineuses [src/services/backupService.js:15]
+
+## Deferred from: code review round 2 (Blind Hunter + Edge Case Hunter) of 4-3-securite-et-sauvegarde.md (2026-08-02)
+- Aucun avertissement visible qu'un rechargement de page est imminent après la restauration [src/components/ConfigurationView.jsx] — le message de succès ne prévient pas l'utilisateur du `window.location.reload()` déclenché ~1,2s plus tard
+- Chargement non paresseux de `dexie-export-import` [src/db.js] — le patch du prototype Dexie (et le poids du bundle associé) s'applique à toutes les sessions dès le démarrage, alors que la sauvegarde/restauration n'est utilisée que depuis la Configuration
+- Aucune indication visible en amont du type de fichier accepté (.json) ou de la limite de taille (50 Mo) avant la sélection d'un fichier [src/components/ConfigurationView.jsx] — l'utilisateur ne le découvre qu'après un rejet
+- Absence de garde contre les mises à jour d'état après démontage pendant une opération asynchrone en cours [src/components/ConfigurationView.jsx] — pré-existant et systémique : aucun des gestionnaires async du fichier (templates, plages horaires, sauvegarde) ne vérifie que le composant est toujours monté ; un `useIsMounted` partagé serait une décision d'architecture dépassant le cadre de cette story
+- Aucun test ne simule un échec de `db.import()` lui-même après que `peakImportFile` a réussi (distinct de l'échec du nettoyage des tables obsolètes, désormais couvert) [src/services/backupService.js] — construire un fichier de sauvegarde qui passe la vérification de métadonnées mais échoue à l'import réel nécessiterait de corrompre le contenu d'une manière non triviale/fragile, vu le niveau de tolérance déjà élevé des `IMPORT_OPTIONS`
+
+## Deferred from: code review of 4-7-fiabilisation-des-ecritures.md (2026-08-02)
+
+- Casse de l"index unique (Maison vs maison) via concurrence — deferred, pre-existing
+- Nettoyage incomplet des doublons par sensibilité à la casse — deferred, pre-existing
+- Destruction silencieuse des métadonnées lors de la fusion — deferred, pre-existing
+- Mises à jour d"état sur des composants démontés (.finally) — deferred, pre-existing
+- Mocking inefficace dans les tests de double soumission — deferred, pre-existing
+- Tâche supprimée concurremment ignorée — deferred, pre-existing
+
+## Deferred from: code review round 2 (Blind Hunter + Edge Case Hunter) of 4-7-fiabilisation-des-ecritures.md (2026-08-02)
+
+- source_spec: `_bmad-output/implementation-artifacts/4-7-fiabilisation-des-ecritures.md`
+  summary: `TaskEnrichment.createAndAssignCategory` guards against double-submit with a plain `isSubmittingCategory` state read (`if (isSubmittingCategory) return`) instead of a synchronous ref, unlike `ProgressiveInput`'s `isBusyRef`.
+  evidence: Pre-existing (the guard line predates this patch pass, which only added the focus-restoration effect next to it) and explicitly out of scope for the originally-scoped finding, which named only `ProgressiveInput.jsx`. Empirically, reverting `ProgressiveInput`'s ref-based guard back to a plain state read still passes its "mitraillette" regression test, because RTL's `fireEvent` flushes React's commit synchronously between calls — the same applies here, so the gap is real only against event dispatch patterns that bypass React's per-event synchronous flush, not reachable via normal keyboard/touch/RTL-`fireEvent` interaction.
+- source_spec: `_bmad-output/implementation-artifacts/4-7-fiabilisation-des-ecritures.md`
+  summary: No timeout or cancellation exists around `isBusy`/`isSubmitting*` states in `ProgressiveInput.jsx`, `TaskEnrichment.jsx`, or `ConfigurationView.jsx` — a hung Dexie write leaves the affected input(s) disabled indefinitely with no way for the user to retry or cancel.
+  evidence: Pre-existing (the busy-state pattern itself predates this patch pass; this round only added ref-based guards and focus restoration on top of it). Realistic trigger is narrow (e.g. a blocked cross-tab version-change transaction) but the failure mode — a permanently frozen input — is severe enough to track.
+- source_spec: `_bmad-output/implementation-artifacts/4-7-fiabilisation-des-ecritures.md`
+  summary: Disabling an input during a pending write gives no accessible signal (`aria-busy`, live region, visible "en cours…" text) explaining the unavailability to assistive-tech users, across `ProgressiveInput.jsx`, `TaskEnrichment.jsx`, and `ConfigurationView.jsx`.
+  evidence: Real gap, but establishing an `aria-busy`/announcement convention is an app-wide a11y pattern decision, not a trivial patch scoped to this story's 5 named findings.
+- source_spec: `_bmad-output/implementation-artifacts/4-7-fiabilisation-des-ecritures.md`
+  summary: `mergeDuplicatesByName`'s `referencingFields` lists (`src/db.js`) are hardcoded per call site with nothing enforcing they stay exhaustive as the schema evolves — a future foreign key into `categories`/`dayTemplates` not added to the list would silently produce dangling references after a merge.
+  evidence: Pre-existing design from the original story implementation (this patch pass only changed how referencing rows are looked up — indexed `.where().anyOf()` instead of a full-table scan — not the caller-supplied field lists themselves). A schema-introspection-based fix would be a real refactor, not a trivial patch.
+- source_spec: `_bmad-output/implementation-artifacts/4-7-fiabilisation-des-ecritures.md`
+  summary: `ConfigurationView`'s `isSubmittingBlock`/`isSubmittingTemplate` state is a single flag for the whole component rather than scoped per selected day template — switching to a different day template while a previous time-block submission is still in flight shows the newly-selected template's fields as disabled (and later re-enables them) for a request that was never theirs.
+  evidence: Pre-existing scoping gap (the button was already wrongly disabled in this scenario before this story); this patch pass widened its visible surface by also disabling the input/select fields (finding 5), but fixing the root cause needs scoping submission state per day-template id, which is a larger state-ownership change than a trivial patch.

@@ -1,7 +1,8 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
-import { ConfigurationView } from './ConfigurationView'
+import { ConfigurationView, BACKUP_FILE_MAX_SIZE_BYTES } from './ConfigurationView'
 import { db } from '../db'
+import * as backupService from '../services/backupService'
 
 describe('ConfigurationView', () => {
   beforeEach(async () => {
@@ -143,6 +144,110 @@ describe('ConfigurationView', () => {
     expect(blocks).toHaveLength(1)
   })
 
+  it('disables the day template name input while a day template is being created', async () => {
+    const addSpy = vi.spyOn(db.dayTemplates, 'add')
+    let resolveAdd
+    addSpy.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveAdd = resolve
+        }),
+    )
+
+    render(<ConfigurationView />)
+
+    const input = screen.getByLabelText('Nom de la journée type')
+    fireEvent.change(input, { target: { value: 'Télétravail' } })
+    fireEvent.submit(input.closest('form'))
+
+    expect(input).toBeDisabled()
+
+    resolveAdd()
+    await waitFor(() => expect(input).not.toBeDisabled())
+  })
+
+  it('re-enables the day template name input when creation fails', async () => {
+    const addSpy = vi.spyOn(db.dayTemplates, 'add').mockRejectedValueOnce(new Error('boom'))
+
+    render(<ConfigurationView />)
+
+    const input = screen.getByLabelText('Nom de la journée type')
+    fireEvent.change(input, { target: { value: 'Télétravail' } })
+    fireEvent.submit(input.closest('form'))
+
+    expect(
+      await screen.findByText('Impossible de créer ce modèle de journée.'),
+    ).toBeInTheDocument()
+    expect(input).not.toBeDisabled()
+
+    addSpy.mockRestore()
+  })
+
+  it('disables the time block inputs and category select while a time block is being added', async () => {
+    const dayTemplateId = crypto.randomUUID()
+    await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+    const categoryId = crypto.randomUUID()
+    await db.categories.add({ id: categoryId, name: 'Travail', color: '#BFDBFE' })
+
+    const addSpy = vi.spyOn(db.timeBlocks, 'add')
+    let resolveAdd
+    addSpy.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveAdd = resolve
+        }),
+    )
+
+    render(<ConfigurationView />)
+
+    fireEvent.click(await screen.findByRole('option', { name: 'Télétravail' }))
+
+    const startInput = screen.getByLabelText('Début')
+    const endInput = screen.getByLabelText('Fin')
+    const categorySelect = screen.getByLabelText('Catégorie')
+    fireEvent.change(startInput, { target: { value: '09:00' } })
+    fireEvent.change(endInput, { target: { value: '12:00' } })
+    fireEvent.change(categorySelect, { target: { value: categoryId } })
+    fireEvent.submit(categorySelect.closest('form'))
+
+    expect(startInput).toBeDisabled()
+    expect(endInput).toBeDisabled()
+    expect(categorySelect).toBeDisabled()
+
+    resolveAdd()
+    await waitFor(() => expect(startInput).not.toBeDisabled())
+  })
+
+  it('re-enables the time block inputs and category select when adding the block fails', async () => {
+    const dayTemplateId = crypto.randomUUID()
+    await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+    const categoryId = crypto.randomUUID()
+    await db.categories.add({ id: categoryId, name: 'Travail', color: '#BFDBFE' })
+
+    const addSpy = vi.spyOn(db.timeBlocks, 'add').mockRejectedValueOnce(new Error('boom'))
+
+    render(<ConfigurationView />)
+
+    fireEvent.click(await screen.findByRole('option', { name: 'Télétravail' }))
+
+    const startInput = screen.getByLabelText('Début')
+    const endInput = screen.getByLabelText('Fin')
+    const categorySelect = screen.getByLabelText('Catégorie')
+    fireEvent.change(startInput, { target: { value: '09:00' } })
+    fireEvent.change(endInput, { target: { value: '12:00' } })
+    fireEvent.change(categorySelect, { target: { value: categoryId } })
+    fireEvent.submit(categorySelect.closest('form'))
+
+    expect(
+      await screen.findByText("Impossible d'ajouter cette plage horaire."),
+    ).toBeInTheDocument()
+    expect(startInput).not.toBeDisabled()
+    expect(endInput).not.toBeDisabled()
+    expect(categorySelect).not.toBeDisabled()
+
+    addSpy.mockRestore()
+  })
+
   it('rejects a time block that overlaps an existing one', async () => {
     const dayTemplateId = crypto.randomUUID()
     await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
@@ -171,5 +276,161 @@ describe('ConfigurationView', () => {
     ).toBeInTheDocument()
     const blocks = await db.timeBlocks.toArray()
     expect(blocks).toHaveLength(1)
+  })
+
+  describe('Sauvegarde & Restauration', () => {
+    it('shows the Sauvegarder and Restaurer buttons', () => {
+      render(<ConfigurationView />)
+
+      expect(screen.getByRole('button', { name: 'Sauvegarder' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Restaurer' })).toBeInTheDocument()
+    })
+
+    it('downloads a backup and shows a success message when Sauvegarder is clicked', async () => {
+      render(<ConfigurationView />)
+
+      fireEvent.click(screen.getByRole('button', { name: 'Sauvegarder' }))
+
+      expect(await screen.findByText('Sauvegarde téléchargée.')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Sauvegarder' })).not.toBeDisabled()
+      expect(screen.getByRole('button', { name: 'Restaurer' })).not.toBeDisabled()
+    })
+
+    it('shows a confirmation dialog before restoring a valid backup file', async () => {
+      const { container } = render(<ConfigurationView />)
+      const fileInput = container.querySelector('input[type="file"]')
+      const dialog = container.querySelector('dialog')
+      expect(dialog.open).toBe(false)
+
+      const backupBlob = await backupService.exportBackup(db)
+      const backupFile = new File([backupBlob], 'sauvegarde.json', { type: 'application/json' })
+
+      fireEvent.change(fileInput, { target: { files: [backupFile] } })
+
+      await waitFor(() => expect(dialog.open).toBe(true))
+      const categories = await db.categories.toArray()
+      expect(categories).toHaveLength(0)
+    })
+
+    it('does not touch the database when the restore confirmation is cancelled', async () => {
+      const categoryId = crypto.randomUUID()
+      await db.categories.add({ id: categoryId, name: 'Travail', color: '#BFDBFE' })
+
+      const { container } = render(<ConfigurationView />)
+      const fileInput = container.querySelector('input[type="file"]')
+      const backupBlob = await backupService.exportBackup(db)
+      const backupFile = new File([backupBlob], 'sauvegarde.json', { type: 'application/json' })
+
+      fireEvent.change(fileInput, { target: { files: [backupFile] } })
+      fireEvent.click(await screen.findByRole('button', { name: 'Annuler' }))
+
+      const categories = await db.categories.toArray()
+      expect(categories).toHaveLength(1)
+      expect(screen.getByRole('button', { name: 'Restaurer' })).not.toBeDisabled()
+    })
+
+    it('shows a success message and replaces data once a valid backup restore is confirmed', async () => {
+      const categoryId = crypto.randomUUID()
+      await db.categories.add({ id: categoryId, name: 'Ancienne', color: '#BFDBFE' })
+
+      const backupBlob = await backupService.exportBackup(db)
+      await db.categories.clear()
+
+      const { container } = render(<ConfigurationView />)
+      const fileInput = container.querySelector('input[type="file"]')
+      const backupFile = new File([backupBlob], 'sauvegarde.json', { type: 'application/json' })
+
+      fireEvent.change(fileInput, { target: { files: [backupFile] } })
+      fireEvent.click(await screen.findByRole('button', { name: 'Confirmer' }))
+
+      expect(await screen.findByText('Données restaurées avec succès.')).toBeInTheDocument()
+      await waitFor(async () => {
+        const categories = await db.categories.toArray()
+        expect(categories).toMatchObject([{ id: categoryId, name: 'Ancienne' }])
+      })
+    })
+
+    it('shows an error and does not touch the database when an invalid file is restored', async () => {
+      const categoryId = crypto.randomUUID()
+      await db.categories.add({ id: categoryId, name: 'Travail', color: '#BFDBFE' })
+
+      const { container } = render(<ConfigurationView />)
+      const fileInput = container.querySelector('input[type="file"]')
+      const invalidFile = new File(['not valid json {{{'], 'invalide.json', { type: 'application/json' })
+
+      fireEvent.change(fileInput, { target: { files: [invalidFile] } })
+      fireEvent.click(await screen.findByRole('button', { name: 'Confirmer' }))
+
+      expect(
+        await screen.findByText("Le fichier sélectionné n'est pas une sauvegarde valide."),
+      ).toBeInTheDocument()
+
+      const categories = await db.categories.toArray()
+      expect(categories).toHaveLength(1)
+      expect(screen.getByRole('button', { name: 'Restaurer' })).not.toBeDisabled()
+    })
+
+    it('rejects a non-JSON file before offering to import it', async () => {
+      const categoryId = crypto.randomUUID()
+      await db.categories.add({ id: categoryId, name: 'Travail', color: '#BFDBFE' })
+
+      const { container } = render(<ConfigurationView />)
+      const fileInput = container.querySelector('input[type="file"]')
+      const dialog = container.querySelector('dialog')
+      const wrongTypeFile = new File(['not a backup'], 'notes.txt', { type: 'text/plain' })
+
+      fireEvent.change(fileInput, { target: { files: [wrongTypeFile] } })
+
+      expect(
+        await screen.findByText("Le fichier sélectionné n'est pas une sauvegarde valide."),
+      ).toBeInTheDocument()
+      expect(dialog.open).toBe(false)
+      const categories = await db.categories.toArray()
+      expect(categories).toHaveLength(1)
+    })
+
+    it('rejects a file larger than the backup size limit', async () => {
+      const categoryId = crypto.randomUUID()
+      await db.categories.add({ id: categoryId, name: 'Travail', color: '#BFDBFE' })
+
+      const { container } = render(<ConfigurationView />)
+      const fileInput = container.querySelector('input[type="file"]')
+      const oversizedFile = new File(['{}'], 'sauvegarde.json', { type: 'application/json' })
+      Object.defineProperty(oversizedFile, 'size', { value: BACKUP_FILE_MAX_SIZE_BYTES + 1 })
+
+      fireEvent.change(fileInput, { target: { files: [oversizedFile] } })
+
+      expect(
+        await screen.findByText("Le fichier sélectionné n'est pas une sauvegarde valide."),
+      ).toBeInTheDocument()
+      const categories = await db.categories.toArray()
+      expect(categories).toHaveLength(1)
+    })
+
+    it('disables both buttons while a backup download is in progress', async () => {
+      render(<ConfigurationView />)
+
+      fireEvent.click(screen.getByRole('button', { name: 'Sauvegarder' }))
+
+      expect(screen.getByRole('button', { name: 'Sauvegarder' })).toBeDisabled()
+      expect(screen.getByRole('button', { name: 'Restaurer' })).toBeDisabled()
+
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: 'Sauvegarder' })).not.toBeDisabled()
+      })
+    })
+
+    it('shows an error and re-enables the buttons when generating the backup fails', async () => {
+      const exportSpy = vi.spyOn(backupService, 'exportBackup').mockRejectedValueOnce(new Error('boom'))
+
+      render(<ConfigurationView />)
+      fireEvent.click(screen.getByRole('button', { name: 'Sauvegarder' }))
+
+      expect(await screen.findByText('Impossible de générer la sauvegarde.')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Sauvegarder' })).not.toBeDisabled()
+      expect(screen.getByRole('button', { name: 'Restaurer' })).not.toBeDisabled()
+
+      exportSpy.mockRestore()
+    })
   })
 })

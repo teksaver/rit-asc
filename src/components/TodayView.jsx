@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, UNASSIGNED_PLANNED_DAY_ID } from '../db'
+import { useTodayISO } from '../hooks/useTodayISO'
 import { ensureOnboarding } from '../services/onboarding'
 import { suggestTasksForBlock } from '../services/suggestionEngine'
 import { TaskCard } from './TaskCard'
@@ -8,15 +9,6 @@ import './TodayView.css'
 
 const WEEKDAY_FORMATTER = new Intl.DateTimeFormat('fr-FR', { weekday: 'long' })
 const DAY_MONTH_FORMATTER = new Intl.DateTimeFormat('fr-FR', { day: '2-digit', month: '2-digit' })
-const ISO_DATE_FORMATTER = new Intl.DateTimeFormat('en-CA', {
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-})
-
-function toISODate(date) {
-  return ISO_DATE_FORMATTER.format(date)
-}
 
 function parseISODate(isoDate) {
   const [year, month, day] = isoDate.split('-').map(Number)
@@ -27,42 +19,6 @@ function formatTodayLabel(date) {
   const weekday = WEEKDAY_FORMATTER.format(date)
   const capitalizedWeekday = weekday.charAt(0).toUpperCase() + weekday.slice(1)
   return `${capitalizedWeekday} ${DAY_MONTH_FORMATTER.format(date)}`
-}
-
-function millisecondsUntilNextMidnight() {
-  const now = new Date()
-  const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 5)
-  return nextMidnight.getTime() - now.getTime()
-}
-
-function useTodayISO() {
-  const [todayISO, setTodayISO] = useState(() => toISODate(new Date()))
-
-  useEffect(() => {
-    let timeoutId
-    const scheduleRefresh = () => {
-      timeoutId = setTimeout(() => {
-        setTodayISO(toISODate(new Date()))
-        scheduleRefresh()
-      }, millisecondsUntilNextMidnight())
-    }
-    scheduleRefresh()
-    return () => clearTimeout(timeoutId)
-  }, [])
-
-  useEffect(() => {
-    // A sleeping device or a throttled background tab can miss the midnight
-    // setTimeout entirely; re-sync as soon as the tab is visible again.
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        setTodayISO(toISODate(new Date()))
-      }
-    }
-    document.addEventListener('visibilitychange', handleVisibilityChange)
-    return () => document.removeEventListener('visibilitychange', handleVisibilityChange)
-  }, [])
-
-  return todayISO
 }
 
 export function TodayView() {

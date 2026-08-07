@@ -6,7 +6,7 @@ companions:
 sources:
   - ../../prds/prd-RouteIn-2026-07-02/prd.md
 status: final
-updated: 2026-07-05
+updated: 2026-07-28
 ---
 
 # RouteIn Application Spec
@@ -27,6 +27,9 @@ Réduire la charge mentale liée à la gestion du quotidien via un outil d'organ
 - **CAP-9** Vue Hebdomadaire & Export - Vue synthétique de la semaine avec export PDF/impression.
 - **CAP-10** Fonctionnement Hors-ligne (Local-first) - L'application fonctionne intégralement sans connexion Internet.
 - **CAP-11** Interactions Fluides - Manipulation naturelle via Drag & Drop et Swipe-to-edit.
+- **CAP-12** Navigation temporelle - Visualisation de S+4 semaines pour permettre la programmation (Issue #4).
+- **CAP-13** Dépôt visible sur Vue Semaine - Permet le glisser-déposer depuis le backlog (Issue #5).
+- **CAP-14** Tâches Récurrentes (Routines) - Une tâche marquée routine s'attache à une plage horaire d'une Journée Type et s'instancie automatiquement à chaque assignation de ce modèle à une date, sans jamais quitter le dépôt (Issue #7).
 
 ## Constraints
 
@@ -47,6 +50,8 @@ Réduire la charge mentale liée à la gestion du quotidien via un outil d'organ
 15. **AD-6 Standardisation de la Manipulation des Dates** - Toute manipulation de date doit utiliser les API natives ISO (ex: Intl.DateTimeFormat('en-CA')).
 16. **AD-7 Concurrence et Sécurité d'Écriture** - Toute écriture Dexie inclut une protection UI (isBusy) ET une contrainte d'unicité en base (&date, etc).
 17. **AD-8 Test-First (TDD)** - Les tests unitaires (ou cas critiques) doivent être définis avant l'implémentation de la logique métier complexe.
+18. **AD-9 Routines Attachées aux Journées Types** - Une routine s'attache à une plage horaire d'un modèle (jamais à une date) et s'instancie par clonage lors de l'assignation explicite du modèle à un jour, pour éviter la complexité d'état temporel.
+19. **Gouvernance et Priorisation des Issues** - 3 niveaux de gravité (Critique, Essentiel, Amélioration) dictent le triage du **backlog d'anomalies** (proposés par l'Issue #6, actés au PRD §6). *Ne pas confondre avec les 3 niveaux de priorité des **tâches** — Non négociable / Reportable / Vraiment pas obligé — définis au PRD §3.4 et couverts par CAP-7.*
 
 ## Non-goals
 

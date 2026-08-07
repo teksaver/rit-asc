@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db'
+import { exportBackup, importDatabase, INVALID_FILE_MSG as BACKUP_INVALID_FILE_MSG } from '../services/backupService'
 import './ConfigurationView.css'
 
 function cx(...classes) {
@@ -30,6 +31,24 @@ function blocksOverlap(startA, endA, startB, endB) {
   )
 }
 
+// Generous cap for a local personal task DB backup — guards against picking the wrong file.
+export const BACKUP_FILE_MAX_SIZE_BYTES = 50 * 1024 * 1024
+// Keeps the success message on screen for a moment before window.location.reload() wipes it.
+const BACKUP_RESTORE_RELOAD_DELAY_MS = 1200
+
+function isValidBackupFile(file) {
+  const hasJsonExtension = file.name.toLowerCase().endsWith('.json')
+  // file.type is unreliable across OS/browser combos for local files (can be
+  // '', 'text/json', 'application/octet-stream'…) — only reject clear mismatches.
+  const hasJsonType = file.type === '' || /json/i.test(file.type)
+  return hasJsonExtension && hasJsonType && file.size > 0 && file.size <= BACKUP_FILE_MAX_SIZE_BYTES
+}
+
+function backupFileName(date = new Date()) {
+  const timestamp = date.toISOString().slice(0, 19).replace(/:/g, '-')
+  return `routein-sauvegarde-${timestamp}.json`
+}
+
 export function ConfigurationView() {
   const [newDayTemplateName, setNewDayTemplateName] = useState('')
   const [selectedDayTemplateId, setSelectedDayTemplateId] = useState(null)
@@ -40,6 +59,34 @@ export function ConfigurationView() {
   const [blockErrorMsg, setBlockErrorMsg] = useState('')
   const [isSubmittingTemplate, setIsSubmittingTemplate] = useState(false)
   const [isSubmittingBlock, setIsSubmittingBlock] = useState(false)
+  const [backupErrorMsg, setBackupErrorMsg] = useState('')
+  const [backupSuccessMsg, setBackupSuccessMsg] = useState('')
+  const [isSubmittingBackup, setIsSubmittingBackup] = useState(false)
+  const [pendingRestoreFile, setPendingRestoreFile] = useState(null)
+  const restoreInputRef = useRef(null)
+  const restoreDialogRef = useRef(null)
+  const dayTemplateNameInputRef = useRef(null)
+  const hasSubmittedTemplateRef = useRef(false)
+  const blockStartInputRef = useRef(null)
+  const hasSubmittedBlockRef = useRef(false)
+
+  // Same fix as ProgressiveInput/TaskEnrichment: now that these fields are
+  // actually disabled during submission, a real browser blurs them the
+  // instant that happens, and refocusing directly in the .finally() below is
+  // too early (that commit hasn't landed in the DOM yet). Gated on a "has
+  // submitted" ref so mounting/selecting a day template doesn't itself steal
+  // focus.
+  useEffect(() => {
+    if (!isSubmittingTemplate && hasSubmittedTemplateRef.current) {
+      dayTemplateNameInputRef.current?.focus()
+    }
+  }, [isSubmittingTemplate])
+
+  useEffect(() => {
+    if (!isSubmittingBlock && hasSubmittedBlockRef.current) {
+      blockStartInputRef.current?.focus()
+    }
+  }, [isSubmittingBlock])
 
   const dayTemplates = useLiveQuery(() => db.dayTemplates.toArray(), [], [])
   const categories = useLiveQuery(() => db.categories.toArray(), [], [])
@@ -80,6 +127,7 @@ export function ConfigurationView() {
     }
 
     setIsSubmittingTemplate(true)
+    hasSubmittedTemplateRef.current = true
     setTemplateErrorMsg('')
     try {
       const id = crypto.randomUUID()
@@ -120,6 +168,7 @@ export function ConfigurationView() {
     }
 
     setIsSubmittingBlock(true)
+    hasSubmittedBlockRef.current = true
     setBlockErrorMsg('')
     try {
       await db.timeBlocks.add({
@@ -136,6 +185,86 @@ export function ConfigurationView() {
       setBlockErrorMsg("Impossible d'ajouter cette plage horaire.")
     } finally {
       setIsSubmittingBlock(false)
+    }
+  }
+
+  const downloadBackup = async () => {
+    if (isSubmittingBackup) return
+    setIsSubmittingBackup(true)
+    setBackupErrorMsg('')
+    setBackupSuccessMsg('')
+    try {
+      const blob = await exportBackup(db)
+      const url = URL.createObjectURL(blob)
+      try {
+        const link = document.createElement('a')
+        link.href = url
+        link.download = backupFileName()
+        // Must be attached to the document for the click to reliably trigger
+        // a download in every browser (notably older Firefox).
+        document.body.appendChild(link)
+        link.click()
+        link.remove()
+      } finally {
+        // Deferred, not immediate: revoking synchronously can cancel the
+        // download before the browser has actually read the blob.
+        setTimeout(() => URL.revokeObjectURL(url), 0)
+      }
+      setBackupSuccessMsg('Sauvegarde téléchargée.')
+    } catch (err) {
+      console.error(err)
+      setBackupErrorMsg('Impossible de générer la sauvegarde.')
+    } finally {
+      setIsSubmittingBackup(false)
+    }
+  }
+
+  const triggerRestore = () => {
+    if (isSubmittingBackup) return
+    restoreInputRef.current?.click()
+  }
+
+  const restoreBackup = (event) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file || isSubmittingBackup) return
+
+    if (!isValidBackupFile(file)) {
+      setBackupErrorMsg(BACKUP_INVALID_FILE_MSG)
+      setBackupSuccessMsg('')
+      return
+    }
+
+    setBackupErrorMsg('')
+    setBackupSuccessMsg('')
+    setPendingRestoreFile(file)
+    restoreDialogRef.current?.showModal()
+  }
+
+  const closeRestoreConfirm = () => {
+    setPendingRestoreFile(null)
+    restoreDialogRef.current?.close()
+  }
+
+  const confirmRestore = async () => {
+    if (!pendingRestoreFile || isSubmittingBackup) return
+    const file = pendingRestoreFile
+
+    setIsSubmittingBackup(true)
+    setBackupErrorMsg('')
+    setBackupSuccessMsg('')
+    try {
+      await importDatabase(db, file)
+      setBackupSuccessMsg('Données restaurées avec succès.')
+      setTimeout(() => {
+        window.location.reload()
+      }, BACKUP_RESTORE_RELOAD_DELAY_MS)
+    } catch (err) {
+      console.error(err)
+      setBackupErrorMsg(err.message)
+      setIsSubmittingBackup(false)
+    } finally {
+      closeRestoreConfirm()
     }
   }
 
@@ -178,12 +307,14 @@ export function ConfigurationView() {
           onSubmit={createDayTemplate}
         >
           <input
+            ref={dayTemplateNameInputRef}
             type="text"
             className="configuration-view__input"
             placeholder="Nouvelle journée type…"
             aria-label="Nom de la journée type"
             value={newDayTemplateName}
             maxLength={50}
+            disabled={isSubmittingTemplate}
             onChange={(event) => setNewDayTemplateName(event.target.value)}
           />
           <button type="submit" className="configuration-view__submit" disabled={isSubmittingTemplate}>
@@ -234,8 +365,10 @@ export function ConfigurationView() {
             <label className="configuration-view__field">
               Début
               <input
+                ref={blockStartInputRef}
                 type="time"
                 value={newBlockStart}
+                disabled={isSubmittingBlock}
                 onChange={(event) => setNewBlockStart(event.target.value)}
               />
             </label>
@@ -244,6 +377,7 @@ export function ConfigurationView() {
               <input
                 type="time"
                 value={newBlockEnd}
+                disabled={isSubmittingBlock}
                 onChange={(event) => setNewBlockEnd(event.target.value)}
               />
             </label>
@@ -251,6 +385,7 @@ export function ConfigurationView() {
               Catégorie
               <select
                 value={newBlockCategoryId}
+                disabled={isSubmittingBlock}
                 onChange={(event) => setNewBlockCategoryId(event.target.value)}
               >
                 <option value="">Choisir…</option>
@@ -267,6 +402,78 @@ export function ConfigurationView() {
           </form>
         </section>
       )}
+
+      <section className="configuration-view__section configuration-view__backup">
+        <h2 className="configuration-view__heading">Sauvegarde &amp; Restauration</h2>
+        <p className="configuration-view__empty">
+          Téléchargez une copie complète de vos données, ou restaurez-les depuis un fichier de sauvegarde.
+        </p>
+
+        <div
+          className={cx(
+            backupErrorMsg && 'configuration-view__error',
+            backupSuccessMsg && 'configuration-view__success',
+          )}
+          role="alert"
+        >
+          {backupErrorMsg || backupSuccessMsg}
+        </div>
+
+        <div className="configuration-view__backup-actions">
+          <button
+            type="button"
+            className="configuration-view__submit"
+            onClick={downloadBackup}
+            disabled={isSubmittingBackup}
+          >
+            Sauvegarder
+          </button>
+          <button
+            type="button"
+            className="configuration-view__submit"
+            onClick={triggerRestore}
+            disabled={isSubmittingBackup}
+          >
+            Restaurer
+          </button>
+          <input
+            ref={restoreInputRef}
+            type="file"
+            accept=".json"
+            hidden
+            aria-hidden="true"
+            tabIndex={-1}
+            onChange={restoreBackup}
+          />
+        </div>
+      </section>
+
+      <dialog
+        ref={restoreDialogRef}
+        className="configuration-view__dialog"
+        onCancel={closeRestoreConfirm}
+        onClick={(event) => {
+          if (event.target === restoreDialogRef.current) closeRestoreConfirm()
+        }}
+      >
+        <p>
+          Cette opération remplace l&rsquo;intégralité de vos données actuelles par le contenu du fichier
+          sélectionné. Cette action est irréversible.
+        </p>
+        <div className="configuration-view__dialog-actions">
+          <button type="button" onClick={closeRestoreConfirm} disabled={isSubmittingBackup}>
+            Annuler
+          </button>
+          <button
+            type="button"
+            className="configuration-view__dialog-confirm"
+            onClick={confirmRestore}
+            disabled={isSubmittingBackup}
+          >
+            Confirmer
+          </button>
+        </div>
+      </dialog>
     </div>
   )
 }

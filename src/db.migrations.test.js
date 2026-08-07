@@ -209,6 +209,245 @@ describe('tasks: the plannedDayId sentinel upgrade (src/db.js:64)', () => {
   })
 })
 
+describe('categories/dayTemplates: adding the unique &name index (src/db.js:9x)', () => {
+  it('FAILS to open when a legacy store already holds two categories with the same name', async () => {
+    const name = freshName('v8catdupes')
+
+    const legacy = new Dexie(name)
+    legacy.version(8).stores({ categories: 'id, name' })
+    await legacy.open()
+    await legacy.categories.bulkAdd([
+      { id: 'c1', name: 'Travail', color: '#BFDBFE' },
+      { id: 'c2', name: 'Travail', color: '#FDE68A' }, // duplicate name
+    ])
+    legacy.close()
+
+    const upgraded = new Dexie(name)
+    upgraded.version(8).stores({ categories: 'id, name' })
+    upgraded.version(9).stores({ categories: 'id, &name' })
+
+    try {
+      await expect(upgraded.open()).rejects.toThrow()
+    } finally {
+      upgraded.close()
+      await Dexie.delete(name)
+    }
+  })
+
+  it('merges duplicate categories by name, repointing tasks.categoryId and timeBlocks.categoryId to the survivor', async () => {
+    const name = freshName('catmerge')
+
+    const legacy = new Dexie(name)
+    legacy.version(8).stores({
+      tasks: 'id, categoryId',
+      categories: 'id, name',
+      timeBlocks: 'id, dayTemplateId, categoryId',
+    })
+    await legacy.open()
+    await legacy.categories.bulkAdd([
+      { id: 'c1', name: 'Travail', color: '#BFDBFE' },
+      { id: 'c2', name: 'Travail', color: '#FDE68A' }, // duplicate, created later
+    ])
+    await legacy.tasks.bulkAdd([
+      { id: 't1', categoryId: 'c1' },
+      { id: 't2', categoryId: 'c2' }, // points at the duplicate that must be merged away
+    ])
+    await legacy.timeBlocks.bulkAdd([{ id: 'b1', dayTemplateId: 'd1', categoryId: 'c2' }])
+    legacy.close()
+
+    const upgraded = new Dexie(name)
+    upgraded.version(8).stores({
+      tasks: 'id, categoryId',
+      categories: 'id, name',
+      timeBlocks: 'id, dayTemplateId, categoryId',
+    })
+    upgraded
+      .version(9)
+      .stores({
+        tasks: 'id, categoryId',
+        categories: 'id, name',
+        timeBlocks: 'id, dayTemplateId, categoryId',
+      })
+      .upgrade(async (tx) => {
+        const rows = await tx.table('categories').toArray()
+        const survivorIdByName = new Map()
+        const duplicateToSurvivor = new Map()
+        for (const row of rows) {
+          if (!survivorIdByName.has(row.name)) {
+            survivorIdByName.set(row.name, row.id)
+          } else {
+            duplicateToSurvivor.set(row.id, survivorIdByName.get(row.name))
+          }
+        }
+        for (const [refTable, refField] of [
+          ['tasks', 'categoryId'],
+          ['timeBlocks', 'categoryId'],
+        ]) {
+          await tx
+            .table(refTable)
+            .toCollection()
+            .modify((record) => {
+              const survivorId = duplicateToSurvivor.get(record[refField])
+              if (survivorId !== undefined) record[refField] = survivorId
+            })
+        }
+        await tx.table('categories').bulkDelete([...duplicateToSurvivor.keys()])
+      })
+    upgraded.version(10).stores({
+      tasks: 'id, categoryId',
+      categories: 'id, &name',
+      timeBlocks: 'id, dayTemplateId, categoryId',
+    })
+
+    try {
+      await upgraded.open()
+      const categories = await upgraded.categories.toArray()
+      expect(categories).toHaveLength(1)
+      const survivorId = categories[0].id
+
+      const tasks = await upgraded.tasks.toArray()
+      expect(tasks.every((t) => t.categoryId === survivorId)).toBe(true)
+
+      const blocks = await upgraded.timeBlocks.toArray()
+      expect(blocks[0].categoryId).toBe(survivorId)
+    } finally {
+      upgraded.close()
+      await Dexie.delete(name)
+    }
+  })
+
+  it('merges duplicate dayTemplates by name, repointing timeBlocks.dayTemplateId and plannedDays.dayTemplateId to the survivor', async () => {
+    const name = freshName('templatemerge')
+
+    const legacy = new Dexie(name)
+    legacy.version(8).stores({
+      dayTemplates: 'id, name',
+      timeBlocks: 'id, dayTemplateId, categoryId',
+      plannedDays: 'id, &date, dayTemplateId',
+    })
+    await legacy.open()
+    await legacy.dayTemplates.bulkAdd([
+      { id: 'd1', name: 'Standard' },
+      { id: 'd2', name: 'Standard' }, // duplicate, created later
+    ])
+    await legacy.timeBlocks.bulkAdd([{ id: 'b1', dayTemplateId: 'd2', categoryId: 'c1' }])
+    await legacy.plannedDays.bulkAdd([{ id: 'p1', date: '2026-08-01', dayTemplateId: 'd2' }])
+    legacy.close()
+
+    const upgraded = new Dexie(name)
+    upgraded.version(8).stores({
+      dayTemplates: 'id, name',
+      timeBlocks: 'id, dayTemplateId, categoryId',
+      plannedDays: 'id, &date, dayTemplateId',
+    })
+    upgraded
+      .version(9)
+      .stores({
+        dayTemplates: 'id, name',
+        timeBlocks: 'id, dayTemplateId, categoryId',
+        plannedDays: 'id, &date, dayTemplateId',
+      })
+      .upgrade(async (tx) => {
+        const rows = await tx.table('dayTemplates').toArray()
+        const survivorIdByName = new Map()
+        const duplicateToSurvivor = new Map()
+        for (const row of rows) {
+          if (!survivorIdByName.has(row.name)) {
+            survivorIdByName.set(row.name, row.id)
+          } else {
+            duplicateToSurvivor.set(row.id, survivorIdByName.get(row.name))
+          }
+        }
+        for (const [refTable, refField] of [
+          ['timeBlocks', 'dayTemplateId'],
+          ['plannedDays', 'dayTemplateId'],
+        ]) {
+          await tx
+            .table(refTable)
+            .toCollection()
+            .modify((record) => {
+              const survivorId = duplicateToSurvivor.get(record[refField])
+              if (survivorId !== undefined) record[refField] = survivorId
+            })
+        }
+        await tx.table('dayTemplates').bulkDelete([...duplicateToSurvivor.keys()])
+      })
+    upgraded.version(10).stores({
+      dayTemplates: 'id, &name',
+      timeBlocks: 'id, dayTemplateId, categoryId',
+      plannedDays: 'id, &date, dayTemplateId',
+    })
+
+    try {
+      await upgraded.open()
+      const templates = await upgraded.dayTemplates.toArray()
+      expect(templates).toHaveLength(1)
+      const survivorId = templates[0].id
+
+      const blocks = await upgraded.timeBlocks.toArray()
+      expect(blocks[0].dayTemplateId).toBe(survivorId)
+
+      const plannedDays = await upgraded.plannedDays.toArray()
+      expect(plannedDays[0].dayTemplateId).toBe(survivorId)
+    } finally {
+      upgraded.close()
+      await Dexie.delete(name)
+    }
+  })
+})
+
+describe('the REAL app database (src/db.js) — categories/dayTemplates unique name regression guard', () => {
+  it('upgrades a legacy v8 database with duplicate category/dayTemplate names, merging references without failing to open', async () => {
+    await Dexie.delete('RouteInDB')
+
+    const legacy = new Dexie('RouteInDB')
+    legacy.version(8).stores({
+      tasks:
+        'id, title, status, createdAt, category, priority, categoryId, plannedDayId, timeBlockId, [status+plannedDayId]',
+      categories: 'id, name',
+      dayTemplates: 'id, name',
+      timeBlocks: 'id, dayTemplateId, categoryId, startTime, endTime',
+      plannedDays: 'id, &date, dayTemplateId',
+    })
+    await legacy.open()
+    await legacy.categories.bulkAdd([
+      { id: 'c1', name: 'Travail', color: '#BFDBFE' },
+      { id: 'c2', name: 'Travail', color: '#FDE68A' },
+    ])
+    await legacy.dayTemplates.bulkAdd([
+      { id: 'd1', name: 'Standard' },
+      { id: 'd2', name: 'Standard' },
+    ])
+    await legacy.tasks.add({
+      id: 't1',
+      title: 'x',
+      status: 'inbox',
+      categoryId: 'c2',
+      plannedDayId: '',
+    })
+    await legacy.timeBlocks.add({ id: 'b1', dayTemplateId: 'd2', categoryId: 'c2', startTime: '09:00', endTime: '10:00' })
+    await legacy.plannedDays.add({ id: 'p1', date: '2026-08-01', dayTemplateId: 'd2' })
+    legacy.close()
+
+    await expect(db.open()).resolves.toBeDefined()
+
+    const categories = await db.categories.toArray()
+    expect(categories).toHaveLength(1)
+    const dayTemplates = await db.dayTemplates.toArray()
+    expect(dayTemplates).toHaveLength(1)
+
+    const task = await db.tasks.get('t1')
+    expect(task.categoryId).toBe(categories[0].id)
+
+    const block = await db.timeBlocks.get('b1')
+    expect(block.categoryId).toBe(categories[0].id)
+    expect(block.dayTemplateId).toBe(dayTemplates[0].id)
+
+    const plannedDay = await db.plannedDays.get('p1')
+    expect(plannedDay.dayTemplateId).toBe(dayTemplates[0].id)
+  })
+})
+
 describe('plannedDays: cross-tab concurrency guarded by &date (src/db.js:44)', () => {
   it('lets only ONE of two concurrent connections plan the same date', async () => {
     const name = freshName('crosstab')

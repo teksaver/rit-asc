@@ -23,6 +23,13 @@ function cx(...classes) {
   return classes.filter(Boolean).join(' ')
 }
 
+// Dexie ferme d'elle-même la connexion concurrente qui bloque une upgrade (son
+// handler `versionchange` par défaut), donc un `blocked` se résorbe presque
+// toujours tout seul en quelques centaines de millisecondes. On laisse ce délai
+// à l'auto-réparation avant d'afficher quoi que ce soit, sinon l'écran
+// apparaîtrait puis disparaîtrait aussitôt dans le cas courant.
+const BLOCKED_NOTICE_DELAY_MS = 1500
+
 function viewFromHash(hash) {
   if (hash === '#/configuration') return 'configuration'
   if (hash === '#/planification') return 'planification'
@@ -34,9 +41,11 @@ function viewFromHash(hash) {
 
 function App() {
   const [view, setView] = useState(() => viewFromHash(window.location.hash))
-  // 'opening' → 'ready' | 'error'. Gating the app on an explicit db.open() means
-  // a failed open (e.g. an aborted migration) surfaces a recovery screen instead
-  // of leaving every useLiveQuery hanging silently on a blank page.
+  // 'opening' → 'ready' | 'error' | 'blocked'. Gating the app on an explicit
+  // db.open() means a failed open (e.g. an aborted migration) surfaces a recovery
+  // screen instead of leaving every useLiveQuery hanging silently on a blank page.
+  // 'blocked' couvre le cas voisin où l'upgrade n'échoue pas mais *attend* un
+  // autre client qui ne se ferme pas : db.open() ne résout ni ne rejette jamais.
   const [dbState, setDbState] = useState('opening')
 
   useEffect(() => {
@@ -63,14 +72,32 @@ function App() {
       executeCycleJump(db, todayISO)
     }
 
+    // Une upgrade de schéma bloquée par un client gelé (onglet mis en veille,
+    // fenêtre PWA suspendue par l'OS) ne rejette jamais : sans ce garde-fou,
+    // l'application resterait indéfiniment sur ses états de chargement, sans
+    // message ni porte de sortie. Le handler `blocked` de Dexie ne fait, lui,
+    // qu'un console.warn.
+    let blockedNoticeTimeoutId
+    const handleBlocked = () => {
+      clearTimeout(blockedNoticeTimeoutId)
+      blockedNoticeTimeoutId = setTimeout(() => {
+        if (!cancelled) setDbState('blocked')
+      }, BLOCKED_NOTICE_DELAY_MS)
+    }
+    db.on('blocked', handleBlocked)
+
     db.open()
       .then(() => {
+        // Impératif : sans ce clear, un `blocked` résorbé juste avant l'ouverture
+        // laisserait son timer repasser l'état à 'blocked' après coup.
+        clearTimeout(blockedNoticeTimeoutId)
         if (cancelled) return
         setDbState('ready')
         dbReady = true
         runCycleJumpIfNeeded()
       })
       .catch((err) => {
+        clearTimeout(blockedNoticeTimeoutId)
         console.error(err)
         if (!cancelled) setDbState('error')
       })
@@ -89,6 +116,8 @@ function App() {
       cancelled = true
       document.removeEventListener('visibilitychange', handleVisibilityChange)
       clearInterval(rolloverCheckIntervalId)
+      clearTimeout(blockedNoticeTimeoutId)
+      db.on('blocked').unsubscribe(handleBlocked)
     }
   }, [])
 
@@ -113,6 +142,27 @@ function App() {
     planification: 'Planification',
     semaine: 'Semaine',
     introuvable: 'Page introuvable',
+  }
+
+  if (dbState === 'blocked') {
+    return (
+      <div className="app app--db-error">
+        <div className="app__db-error" role="alert">
+          <h1 className="app__db-error-title">Une autre fenêtre de RouteIn est ouverte</h1>
+          <p className="app__db-error-text">
+            La mise à jour de vos données attend que les autres onglets ou fenêtres de RouteIn se
+            ferment. Fermez-les, puis rechargez cette page — vos données sont intactes.
+          </p>
+          <button
+            type="button"
+            className="app__db-error-button"
+            onClick={() => window.location.reload()}
+          >
+            Recharger
+          </button>
+        </div>
+      </div>
+    )
   }
 
   if (dbState === 'error') {

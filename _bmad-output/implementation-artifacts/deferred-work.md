@@ -166,3 +166,10 @@
 - Style visuel du message d'erreur insuffisant [src/components/WeekView.css] — reprend verbatim le style déjà utilisé dans `TodayView.css`/`ConfigurationView.css`/`PlanningView.css` (pattern systémique)
 - Verrouillage silencieux de l'interface (isSubmitting) [src/components/WeekView.jsx:150]
 - Permanence de l'état d'erreur [src/components/WeekView.jsx:88-102]
+
+## Deferred from: dev de la story 5-5-accessibilite-visuelle.md (2026-08-07)
+
+- Débordement horizontal de la barre d'onglets sur mobile (390px de large) [src/App.css] — pré-existant, non introduit par cette story : à 390px de large, la rangée d'onglets ("Aujourd'hui", "Semaine", "Dépôt", "Configuration", "Planification") dépasse la largeur du viewport (`scrollWidth` 543px vs `clientWidth` 390px) **même sans zoom**, ce qui force un défilement horizontal pour atteindre "Planification". Vérifié identique sur le commit de base (`62a89f9`, avant tout changement de cette story) via Playwright headless — donc non aggravé par la conversion `px→rem`. Aucun texte n'est tronqué/masqué (pas d'`overflow:hidden`), juste hors-écran. Relève probablement de la Story 5.6 (validation multi-navigateurs, NFR2) plutôt que de l'accessibilité visuelle (NFR8).
+
+## Deferred from: code review of 5-5-accessibilite-visuelle.md (2026-08-07)
+- L'application possède 5 onglets au lieu de 4 [src/App.jsx] — deferred, pre-existing

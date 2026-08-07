@@ -4,7 +4,7 @@ baseline_commit: b26892f1d94b397532dd3078d595bd9ed97c4140
 
 # Story 5.2: Affichage du Dépôt sur la Vue Semaine (Issue #5)
 
-**Status:** review
+**Status:** done
 **Epic:** 5 - Refonte de la Planification (Issues #4 & #5)
 **Story ID:** 5.2
 
@@ -111,6 +111,7 @@ Les modifications récentes et en cours (Epic 4 - Sauvegarde) illustrent la rigu
 - 2026-08-02 : Affichage du Dépôt sur la Vue Semaine (panneau desktop côte-à-côte / tiroir mobile en `<dialog>`), affectation par glisser-déposer (jour ou plage précise) et par sélecteur accessible, garde `isSubmitting` (AD-7), Dépôt masqué à l'impression. Story 5.2 passée en statut "review".
 - 2026-08-02 : Correctifs de revue (voir `spec-5-2-corrections-findings-revue.md`) — parité A11Y du sélecteur accessible, visibilité du message d'erreur dans le tiroir mobile, garde anti double-clic sur `showModal`, fermeture du tiroir fantôme au redimensionnement desktop. 1 finding rejeté (faux positif), 4 différés au total dans `deferred-work.md` (2 nouveaux constats de cette revue + 2 gaps pré-existants déjà connus, reconfirmés ici). Story 5.2 repassée en statut "review".
 - 2026-08-07 : Finalisation — vérification (tests/lint/build) puis revue adversariale Blind Hunter du round de correctifs ci-dessus. 4 findings corrigés en patch trivial (voir "Review Findings (finalisation, 2026-08-07)" ci-dessous), 1 rejeté (bruit). Quelques précisions de documentation appliquées au passage (note Debug Log, formulation du commentaire du polyfill `showModal`). `spec-5-2-corrections-findings-revue.md` n'avait jamais été généré (session précédente interrompue par une erreur API) ; régénéré ici. Statut confirmé "review" — la vérification tactile réelle (NFR2) reste le seul blocage ouvert avant "done".
+- 2026-08-07 : Clôture — Story 5.2 passée en statut "done" sur décision explicite de Sylvain, **gap NFR2 assumé** : la vérification tactile réelle sur appareil physique (mini-runbook `runbook-verification-navigateur-mobile.md`, toujours vide) n'a pas été faite. L'action item NFR2 reste ouvert dans `sprint-status.yaml` (action_items), découplé de cette story — sa complétion ne rouvrira pas la 5.2 mais devra être tracée séparément si un bug tactile réel est découvert.
 
 ### Review Findings
 - [x] [Review][Patch] Sélecteur accessible incomplet (Rupture de parité A11Y) [src/components/WeekView.jsx:198-208] — corrigé : `assignOptions` ajoute une option « jour entier » (`dropKeyFor(plannedDay.id)`, sans bloc) par jour planifié, en plus des plages horaires ; sans ça le sélecteur clavier n'offrait aucune alternative au glisser-déposer sur un jour sans plage (ou pire, ne se rendait pas du tout, cf. `assignOptions?.length > 0` dans `TaskCard.jsx`).

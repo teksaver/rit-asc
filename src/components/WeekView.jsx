@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { ChevronLeft, ChevronRight, X } from 'lucide-react'
 import { db, UNASSIGNED_PLANNED_DAY_ID } from '../db'
@@ -166,8 +166,26 @@ export function WeekView() {
     }
   }
 
-  const openDepot = () => depotDialogRef.current?.showModal()
+  // showModal() lève InvalidStateError si le <dialog> est déjà ouvert (spec
+  // native) : un double-clic rapide sur le bouton flottant sans cette garde
+  // fait planter le gestionnaire de clic.
+  const openDepot = () => {
+    if (depotDialogRef.current && !depotDialogRef.current.open) depotDialogRef.current.showModal()
+  }
   const closeDepot = () => depotDialogRef.current?.close()
+
+  // Si le tiroir mobile est ouvert et que la fenêtre franchit le seuil desktop
+  // (rotation, redimensionnement), le <dialog> resterait ouvert par-dessus le
+  // panneau côte-à-côte nouvellement affiché : un "modal fantôme" bloquant le
+  // reste de la page (le <dialog> rend le contenu hors de lui inerte) alors
+  // que son propre contenu (depotList) ne s'y rend plus (`!isDesktopDepot`).
+  // useLayoutEffect (pas useEffect) : le <dialog> natif reste ouvert tant que
+  // l'effet n'a pas tourné, donc un effet passif laisserait peindre une frame
+  // avec le tiroir encore visible (header seul, contenu déjà démonté) avant de
+  // le fermer au tick suivant.
+  useLayoutEffect(() => {
+    if (isDesktopDepot && depotDialogRef.current?.open) depotDialogRef.current.close()
+  }, [isDesktopDepot])
 
   const isLoading =
     plannedDays === undefined ||
@@ -198,18 +216,36 @@ export function WeekView() {
   const hasAnyPlannedDay = (plannedDays ?? []).length > 0
 
   // Alternative accessible au glisser-déposer (clavier/lecteur d'écran) :
-  // toutes les plages de la semaine affichée, tous jours confondus.
+  // toutes les plages de la semaine affichée, tous jours confondus. Inclut
+  // aussi une option "jour entier" par jour planifié (dropKeyFor sans bloc) :
+  // le glisser-déposer permet de déposer sur un jour sans viser une plage
+  // précise (cf. hasAnyPlannedDay plus haut), le sélecteur clavier doit offrir
+  // la même possibilité pour ne pas être une simple version dégradée du D&D.
   const assignOptions = dates.flatMap((date) => {
     const plannedDay = plannedDaysByDate[date]
     if (!plannedDay) return []
-    return [...(timeBlocks ?? [])]
+    const dayLabel = formatDayLabel(date)
+    const blockOptions = [...(timeBlocks ?? [])]
       .filter((block) => block.dayTemplateId === plannedDay.dayTemplateId)
       .sort(sortByStartTime)
       .map((block) => ({
         id: dropKeyFor(plannedDay.id, block.id),
-        label: `${formatDayLabel(date)} · ${block.startTime} – ${block.endTime}`,
+        label: `${dayLabel} · ${block.startTime} – ${block.endTime}`,
       }))
+    return [{ id: dropKeyFor(plannedDay.id), label: `${dayLabel} · Jour entier` }, ...blockOptions]
   })
+
+  // Un <dialog> ouvert via showModal() vit dans le top layer natif : rien de
+  // ce qui est rendu en dehors de lui ne peut apparaître visuellement
+  // au-dessus (même avec z-index), donc l'erreur doit être rendue DANS le
+  // tiroir quand il est actif, sinon elle reste invisible derrière le fond
+  // occultant. Une seule instance à la fois (miroir du ternaire de depotList
+  // ci-dessous) pour ne pas annoncer l'alerte deux fois aux lecteurs d'écran.
+  const errorBanner = errorMsg ? (
+    <div className="week-view__error" role="alert">
+      {errorMsg}
+    </div>
+  ) : null
 
   const depotList =
     sortedInboxTasks.length === 0 ? (
@@ -282,11 +318,7 @@ export function WeekView() {
         </div>
       </div>
 
-      {errorMsg && (
-        <div className="week-view__error" role="alert">
-          {errorMsg}
-        </div>
-      )}
+      {isDesktopDepot && errorBanner}
 
       {isLoading && (
         <p className="week-view__loading" aria-live="polite">
@@ -411,6 +443,7 @@ export function WeekView() {
             <X size={20} aria-hidden="true" />
           </button>
         </div>
+        {!isDesktopDepot && errorBanner}
         {!isDesktopDepot && depotList}
       </dialog>
     </div>

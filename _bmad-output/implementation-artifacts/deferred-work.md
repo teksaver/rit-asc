@@ -132,6 +132,7 @@
 - Absence de garde contre les mises à jour d'état après démontage pendant une opération asynchrone en cours [src/components/ConfigurationView.jsx] — pré-existant et systémique : aucun des gestionnaires async du fichier (templates, plages horaires, sauvegarde) ne vérifie que le composant est toujours monté ; un `useIsMounted` partagé serait une décision d'architecture dépassant le cadre de cette story
 - Aucun test ne simule un échec de `db.import()` lui-même après que `peakImportFile` a réussi (distinct de l'échec du nettoyage des tables obsolètes, désormais couvert) [src/services/backupService.js] — construire un fichier de sauvegarde qui passe la vérification de métadonnées mais échoue à l'import réel nécessiterait de corrompre le contenu d'une manière non triviale/fragile, vu le niveau de tolérance déjà élevé des `IMPORT_OPTIONS`
 
+
 ## Deferred from: code review of 4-7-fiabilisation-des-ecritures.md (2026-08-02)
 
 - Casse de l"index unique (Maison vs maison) via concurrence — deferred, pre-existing
@@ -158,3 +159,10 @@
 - source_spec: `_bmad-output/implementation-artifacts/4-7-fiabilisation-des-ecritures.md`
   summary: `ConfigurationView`'s `isSubmittingBlock`/`isSubmittingTemplate` state is a single flag for the whole component rather than scoped per selected day template — switching to a different day template while a previous time-block submission is still in flight shows the newly-selected template's fields as disabled (and later re-enables them) for a request that was never theirs.
   evidence: Pre-existing scoping gap (the button was already wrongly disabled in this scenario before this story); this patch pass widened its visible surface by also disabling the input/select fields (finding 5), but fixing the root cause needs scoping submission state per day-template id, which is a larger state-ownership change than a trivial patch.
+
+## Deferred from: code review of 5-2-affichage-du-depot-sur-la-vue-semaine.md (2026-08-02)
+
+- Erreurs silencieuses lors de mutations Dexie (`db.tasks.update()` ne vérifie pas le nombre de lignes modifiées) [src/components/WeekView.jsx:156] — même gap assumé, déjà différé, sur `TodayView.jsx`
+- Style visuel du message d'erreur insuffisant [src/components/WeekView.css] — reprend verbatim le style déjà utilisé dans `TodayView.css`/`ConfigurationView.css`/`PlanningView.css` (pattern systémique)
+- Verrouillage silencieux de l'interface (isSubmitting) [src/components/WeekView.jsx:150]
+- Permanence de l'état d'erreur [src/components/WeekView.jsx:88-102]

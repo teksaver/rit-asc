@@ -89,7 +89,7 @@ development_status:
   # ── Epic 5 : Refonte de la Planification (Issues #4 & #5) ───────────────────
   epic-5: in-progress
   5-1-navigation-temporelle-s-4: done            # Rounds 1+2 de revue traités (focus a11y, TaskListItem, useTodayISO) ; le fichier de story portait déjà `done`, seul le commit de clôture manquait sur cette branche
-  5-2-affichage-du-depot-sur-la-vue-semaine: review     # vérification tactile réelle en attente (cf. action item NFR2)
+  5-2-affichage-du-depot-sur-la-vue-semaine: review     # correctifs de revue + finalisation appliqués ; vérification tactile réelle en attente (cf. action item NFR2) avant "done"
   5-3-assignation-journee-type-depuis-vue-semaine: backlog   # ex-6.2, déplacée le 2026-07-28
   epic-5-retrospective: optional
 

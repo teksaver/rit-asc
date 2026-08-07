@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest'
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react'
 import { WeekView } from './WeekView'
 import { db, UNASSIGNED_PLANNED_DAY_ID } from '../db'
 
@@ -504,6 +504,127 @@ describe('WeekView', () => {
 
       fireEvent.click(within(dialog).getByRole('button', { name: /fermer le dépôt/i }))
       expect(dialog.open).toBe(false)
+    })
+
+    it('propose une option "jour entier" dans le sélecteur accessible pour un jour sans plage horaire', async () => {
+      const { plannedDayId } = await seedPlannedDay({ date: '2026-07-06', templateName: 'Jour libre' })
+      const taskId = await seedInboxTask('Faire une pause')
+
+      render(<WeekView />)
+
+      const taskRow = (await screen.findByText('Faire une pause')).closest('.task-card')
+      const select = within(taskRow).getByLabelText('Affecter à')
+      const dayOption = within(select).getByText(/jour entier/i)
+
+      fireEvent.change(select, { target: { value: dayOption.getAttribute('value') } })
+
+      await waitFor(async () => {
+        const task = await db.tasks.get(taskId)
+        expect(task).toMatchObject({ plannedDayId, timeBlockId: null })
+      })
+    })
+
+    it("affiche le message d'erreur à l'intérieur du tiroir mobile plutôt que caché derrière lui", async () => {
+      const { plannedDayId, timeBlockId } = await seedPlannedDay({
+        date: '2026-07-06',
+        templateName: 'Lundi type',
+        block: { startTime: '09:00', endTime: '10:00' },
+      })
+      await seedInboxTask('Préparer le rapport')
+      vi.spyOn(db.tasks, 'update').mockRejectedValueOnce(new Error('boom'))
+
+      render(<WeekView />)
+      const dialog = document.querySelector('dialog')
+      fireEvent.click(screen.getByRole('button', { name: /ouvrir le dépôt/i }))
+
+      const taskRow = (await within(dialog).findByText('Préparer le rapport')).closest('.task-card')
+      fireEvent.change(within(taskRow).getByLabelText('Affecter à'), {
+        target: { value: `${plannedDayId}::${timeBlockId}` },
+      })
+
+      const alert = await within(dialog).findByRole('alert')
+      expect(alert).toHaveTextContent(/impossible d.affecter/i)
+      // Une seule instance à la fois (mobile ou desktop), jamais les deux, pour
+      // ne pas annoncer l'alerte deux fois aux lecteurs d'écran.
+      expect(screen.getAllByRole('alert')).toHaveLength(1)
+    })
+
+    it('propose l\'option "jour entier" avant les plages horaires pour un jour qui a aussi une plage', async () => {
+      const { plannedDayId, timeBlockId } = await seedPlannedDay({
+        date: '2026-07-06',
+        templateName: 'Lundi type',
+        block: { startTime: '09:00', endTime: '10:00' },
+      })
+      await seedInboxTask('Faire une pause')
+
+      render(<WeekView />)
+
+      const taskRow = (await screen.findByText('Faire une pause')).closest('.task-card')
+      const select = within(taskRow).getByLabelText('Affecter à')
+      const options = select.querySelectorAll('option')
+
+      // options[0] est le placeholder désactivé ; l'option "jour entier" doit
+      // précéder l'option de plage horaire du même jour, pas l'inverse — le
+      // glisser-déposer permet de déposer sur le jour sans viser une plage
+      // précise, le sélecteur clavier doit offrir la même possibilité en premier.
+      expect(options[1]).toHaveTextContent(/jour entier/i)
+      expect(options[1].value).toBe(`${plannedDayId}::`)
+      expect(options[2]).toHaveTextContent('09:00')
+      expect(options[2].value).toBe(`${plannedDayId}::${timeBlockId}`)
+    })
+
+    it("n'appelle showModal qu'une seule fois lors d'un double-clic rapide sur le bouton Dépôt", async () => {
+      await seedInboxTask('Préparer le rapport')
+      const showModalSpy = vi.spyOn(HTMLDialogElement.prototype, 'showModal')
+
+      render(<WeekView />)
+      await screen.findByText('Préparer le rapport')
+
+      const toggle = screen.getByRole('button', { name: /ouvrir le dépôt/i })
+      fireEvent.click(toggle)
+      fireEvent.click(toggle)
+
+      expect(showModalSpy).toHaveBeenCalledTimes(1)
+      expect(document.querySelector('dialog').open).toBe(true)
+    })
+
+    it('ferme le tiroir Dépôt si la fenêtre franchit le seuil desktop pendant qu’il est ouvert', async () => {
+      await seedInboxTask('Préparer le rapport')
+
+      const originalMatchMedia = window.matchMedia
+      let changeHandler
+      const mediaQueryList = {
+        matches: false,
+        addEventListener: (eventName, handler) => {
+          if (eventName === 'change') changeHandler = handler
+        },
+        removeEventListener: () => {},
+      }
+      window.matchMedia = vi.fn().mockReturnValue(mediaQueryList)
+
+      try {
+        render(<WeekView />)
+        await screen.findByText('Préparer le rapport')
+
+        const dialog = document.querySelector('dialog')
+        fireEvent.click(screen.getByRole('button', { name: /ouvrir le dépôt/i }))
+        expect(dialog.open).toBe(true)
+
+        // Simule le passage en largeur desktop (>= 720px) pendant que le tiroir
+        // mobile est ouvert : sans garde, il resterait ouvert (modal fantôme)
+        // par-dessus le panneau desktop nouvellement affiché.
+        mediaQueryList.matches = true
+        act(() => changeHandler({ matches: true }))
+
+        await waitFor(() => expect(dialog.open).toBe(false))
+        // Fermer le tiroir sans révéler le panneau desktop laisserait le Dépôt
+        // entièrement inaccessible : le panneau côte-à-côte doit bien prendre
+        // le relais, pas seulement le tiroir se fermer dans le vide.
+        const asideDepot = screen.getByRole('complementary', { name: 'Dépôt' })
+        expect(within(asideDepot).getByText('Préparer le rapport')).toBeInTheDocument()
+      } finally {
+        window.matchMedia = originalMatchMedia
+      }
     })
   })
 })

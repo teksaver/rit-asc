@@ -2,7 +2,7 @@
 title: 'Story 5.3 — Application des findings de revue retenus'
 type: 'bugfix'
 created: '2026-08-07'
-status: 'in-progress'
+status: 'done'
 baseline_commit: '8725404e64fea837f5022cd9cb788b0b9422fce1'
 review_loop_iteration: 0
 context: ['{project-root}/_bmad-output/implementation-artifacts/5-3-chore-assainissement-etats-ui.md']
@@ -138,11 +138,13 @@ expect(spy).toHaveBeenCalledWith(expect.any(Function), BACKUP_RESTORE_RELOAD_DEL
 
 ### Review Findings
 
-- [ ] [Review][Patch] Perte du focus clavier à la fermeture de l'erreur — Le bouton de fermeture est détruit sans replacer le focus ailleurs, brisant la navigation clavier. [src/components/WeekView.jsx]
-- [ ] [Review][Patch] Perte du focus au clic sur le bouton Assign (disabled) — Désactiver la TaskCard pendant la soumission avec `disabled={isPending}` supprime l'élément actif de l'arbre d'accessibilité. Utiliser `aria-disabled` à la place. [src/components/TaskCard.jsx]
-- [ ] [Review][Patch] Fuite du mock de console.error — Les tests de WeekView et ConfigurationView mockent `console.error` mais oublient d'appeler `.mockRestore()`, silenciant les erreurs pour le reste de la suite. [src/components/WeekView.test.jsx]
-- [ ] [Review][Patch] Condition de course sur double-clic rapide — `if (pendingTaskIds.has(taskId))` ne protège pas contre un double clic synchrone avant le prochain rendu React. [src/components/WeekView.jsx]
-- [ ] [Review][Patch] Traitement de findings hors périmètre — Le diff modifie les fichiers de la Story 5.5 et le sprint-status, violant la contrainte stricte d'isolation de la spécification.
+- [x] [Review][Patch] Perte du focus clavier à la fermeture de l'erreur — Le bouton de fermeture est détruit sans replacer le focus ailleurs, brisant la navigation clavier. [src/components/WeekView.jsx]
+- [x] [Review][Patch] Perte du focus au clic sur le bouton Assign (disabled) — Désactiver la TaskCard pendant la soumission avec `disabled={isPending}` supprime l'élément actif de l'arbre d'accessibilité. Utiliser `aria-disabled` à la place. [src/components/TaskCard.jsx]
+- [x] [Review][Patch] Fuite du mock de console.error — Les tests de WeekView et ConfigurationView mockent `console.error` mais oublient d'appeler `.mockRestore()`, silenciant les erreurs pour le reste de la suite. [src/components/WeekView.test.jsx]
+- [x] [Review][Patch] Condition de course sur double-clic rapide — `if (pendingTaskIds.has(taskId))` ne protège pas contre un double clic synchrone avant le prochain rendu React. [src/components/WeekView.jsx]
+- [x] [Review][Patch] Traitement de findings hors périmètre — Le diff modifie les fichiers de la Story 5.5 et le sprint-status, violant la contrainte stricte d'isolation de la spécification.
+
+> **Clôture rétroactive (2026-08-08).** Ce spec était resté en `in-progress` alors que la Story 5.3 et son round 2 (`spec-5-3-corrections-findings-revue-2.md`) sont clos depuis le 2026-08-08 : seul le statut n'avait pas été basculé. Les quatre findings techniques ci-dessus ont été vérifiés comme effectivement appliqués dans le code au moment de la clôture — `aria-disabled` dans `TaskCard.jsx`, verrou synchrone `pendingTaskIdsRef` dans `WeekView.jsx`, restauration du focus via le repli de `WeekView.jsx`, et filet `vi.restoreAllMocks()` en `afterEach` dans `WeekView.test.jsx` comme dans `ConfigurationView.test.jsx`. Le cinquième est un constat de process (périmètre du diff), sans correctif de code associé.
 - [x] [Review][Defer] Révocation d'URL Blob peu fiable — L'utilisation de `setTimeout(..., 0)` pour révoquer l'URL de l'export peut échouer sur des navigateurs lents. — deferred, pre-existing
 - [x] [Review][Defer] Dégradation de performance par renders non mémoïsés — Le clonage du Set `pendingTaskIds` provoque un re-render complet du dépôt à chaque assignation. — deferred, pre-existing
 - [x] [Review][Defer] Media query hover inadéquate — Utilisation de `@media (hover: hover)` au lieu de `any-hover`, ce qui casse les styles sur les appareils tactiles mixtes. — deferred, pre-existing

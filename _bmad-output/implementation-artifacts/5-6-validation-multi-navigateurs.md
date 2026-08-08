@@ -4,7 +4,7 @@ baseline_commit: 56a6b78296c349da6c544107d7e2d00311551592
 
 # Story 5.6: Validation de la Compatibilité Multi-Navigateurs et Écrans
 
-**Status:** review
+**Status:** done
 **Epic:** 5
 **Story ID:** 5.6
 
@@ -165,7 +165,9 @@ Deux relecteurs lancés en parallèle sur le diff complet depuis `baseline_commi
 | Anneau de focus visible (pixels, avant → après) | 0 → 4 | 0 → 4 | 0 → 4 |
 | Onglet focalisé ramené dans le champ (320 / 390px) | oui | oui | oui |
 
-**Ce qui reste non attesté pour l'AC1** : ces mesures sont *headless*. Edge est couvert par équivalence de moteur (Chromium) mais n'a pas été lancé en tant que tel, et aucun Firefox ou Safari **de bureau, en usage réel** n'a été vérifié par un humain — seule la vérification mobile réelle (Chrome Android + Safari iOS) l'a été, par Sylvain le 2026-08-08. À trancher avant clôture : soit compléter le runbook par une passe bureau, soit acter explicitement la couverture headless comme suffisante pour l'AC1.
+**Ce qui reste non attesté pour l'AC1** : ces mesures sont *headless*. Edge est couvert par équivalence de moteur (Chromium) mais n'a pas été lancé en tant que tel, et aucun Firefox ou Safari **de bureau, en usage réel** n'a été vérifié par un humain — seule la vérification mobile réelle (Chrome Android + Safari iOS) l'a été, par Sylvain le 2026-08-08.
+
+> **Décision de clôture (Sylvain, 2026-08-08)** : la story est close en `done` en connaissance de ce constat. La couverture headless des trois moteurs est actée comme suffisante pour l'AC1 ; aucune passe bureau réelle n'est exigée. Gap assumé, au même titre que celui de la Story 5.2.
 
 ### File List
 

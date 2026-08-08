@@ -2,13 +2,13 @@
 story_id: "5.4"
 story_key: "5-4-assignation-journee-type-depuis-vue-semaine"
 epic_num: "5"
-status: "in-progress"
+status: "done"
 baseline_commit: "64bf7fe6744f61355c63f2edb4325371932afa33"
 ---
 
 # Story 5.4: Assignation d'une Journée Type depuis la Vue Semaine
 
-**Status:** in-progress
+**Status:** done
 **Epic:** 5 - Refonte de la Planification (Issues #4 & #5)
 **Story ID:** 5.4
 

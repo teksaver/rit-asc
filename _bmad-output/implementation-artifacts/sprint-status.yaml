@@ -45,7 +45,7 @@
 # - Retrospective appends its action items to action_items; sprint-status surfaces open ones
 
 generated: 2026-07-02
-last_updated: 2026-08-08 (Story 5.4 → review)
+last_updated: 2026-08-08 (Story 5.6 → review)
 
 project: RouteIn
 project_key: NOKEY
@@ -91,9 +91,9 @@ development_status:
   5-1-navigation-temporelle-s-4: done            # Rounds 1+2 de revue traités (focus a11y, TaskListItem, useTodayISO) ; le fichier de story portait déjà `done`, seul le commit de clôture manquait sur cette branche
   5-2-affichage-du-depot-sur-la-vue-semaine: done        # clôturée le 2026-08-07, gap NFR2 assumé (décision Sylvain) — vérification tactile réelle toujours en attente, cf. action item NFR2 (découplé de cette story)
   5-3-chore-assainissement-etats-ui: done       # clôturée le 2026-08-08. 2 rounds de findings traités (round 1 : 4/5 ; round 2 : 4/5 + 1 constat de process), specs spec-5-3-corrections-findings-revue{,-2}.md ; 3 constats différés
-  5-4-assignation-journee-type-depuis-vue-semaine: review   # ex-6.2, déplacée le 2026-07-28. Findings de revue appliqués (spec-5-4-corrections-findings-revue.md) + round adverse sur le correctif ; 3 constats différés
+  5-4-assignation-journee-type-depuis-vue-semaine: done   # ex-6.2, déplacée le 2026-07-28. Findings de revue appliqués (spec-5-4-corrections-findings-revue.md) + round adverse sur le correctif ; 3 constats différés
   5-5-accessibilite-visuelle: done           # ex-4.8, couvre NFR8 (contrastes, Dynamic Type). Findings de revue appliqués (spec-5-5-corrections-findings-revue.md) ; reste la confirmation visuelle du battement stagnant par le PO
-  5-6-validation-multi-navigateurs: backlog     # ex-4.9, couvre NFR2 (compatibilité navigateurs/écrans)
+  5-6-validation-multi-navigateurs: review     # ex-4.9, couvre NFR2 (compatibilité navigateurs/écrans). Vérification manuelle mobile attestée (Sylvain, 2026-08-08) ; 1 bug découvert et corrigé (swipe/pression longue), 1 bug hors périmètre consigné en action item.
   epic-5-retrospective: optional
 
   # ── Epic 6 : Le Moteur de Routines et Journées Types (Issue #7) ─────────────
@@ -131,6 +131,11 @@ action_items:
     owner: "Sylvain"
     status: open
     note: "Aucune epic ne porte cet item depuis la suppression de l'Epic 7."
+  - epic: 5
+    action: "Créer une story dédiée pour la disparition silencieuse des tâches assignées marquées « terminée » puis retirées (aucune vue « Terminées » ne les rend accessibles ensuite)"
+    owner: "Sylvain"
+    status: open
+    note: "Découvert le 2026-08-08 en vérification manuelle mobile réelle (Story 5.6, runbook-verification-navigateur-mobile.md) : `unassignTask` (TodayView.jsx) remet `plannedDayId` à UNASSIGNED_PLANNED_DAY_ID sans toucher `status` ; si la tâche était déjà `completed`, elle ne matche plus ni la requête du Dépôt (exige status='inbox') ni celle du jour (exige le plannedDayId d'origine) — invisible partout, mais pas perdue en base (Dexie garde la ligne). Décision produit à trancher (dé-cocher automatiquement au retrait ? vue « Terminées » dédiée ?), hors périmètre NFR2 de la Story 5.6."
 
 # Constats du rapport de readiness 2026-07-28, restés 10 jours sans véhicule d'implémentation
 # jusqu'au resync du 2026-08-07 :

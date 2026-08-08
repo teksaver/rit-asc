@@ -260,6 +260,37 @@ describe('TaskCard', () => {
       expect(card.className).not.toContain('task-card--swiping')
     })
 
+    describe('détection glisser-déposer vs balayage lent (Story 5.6)', () => {
+      beforeEach(() => {
+        vi.useFakeTimers({ shouldAdvanceTime: true })
+      })
+
+      afterEach(() => {
+        vi.useRealTimers()
+      })
+
+      it("n'accapare pas en glisser-déposer un balayage horizontal déjà engagé quand le minuteur de pression longue se déclenche", async () => {
+        const task = await addTask({ plannedDayId: 'day-1', timeBlockId: 'block-1' })
+        const { container } = render(<TaskCard task={task} draggable onUnassign={() => {}} />)
+        const card = container.querySelector('.task-card')
+
+        fireEvent.pointerDown(card, { clientX: 0, clientY: 0, pointerId: 1, isPrimary: true })
+        // Mouvement lent, sous le seuil de décision (SWIPE_DECIDE_THRESHOLD =
+        // 10px) : aucun mode n'est encore tranché quand le minuteur de
+        // pression longue (350ms) se déclenche à son tour.
+        fireEvent.pointerMove(card, { clientX: 6, clientY: 0, pointerId: 1, isPrimary: true })
+        await vi.advanceTimersByTimeAsync(400)
+        // Le balayage se poursuit ensuite au-delà du seuil d'ouverture — sans
+        // le correctif, le minuteur a déjà basculé la carte en glisser-déposer
+        // et ce mouvement n'ouvre plus rien.
+        fireEvent.pointerMove(card, { clientX: 90, clientY: 0, pointerId: 1, isPrimary: true })
+        fireEvent.pointerUp(card, { clientX: 90, clientY: 0, pointerId: 1, isPrimary: true })
+
+        expect(screen.getByText('Priorité')).toBeInTheDocument()
+        expect(card.className).not.toContain('task-card--dragging')
+      })
+    })
+
     it('closes the enrichment panel on a leftward swipe instead of unassigning when both apply', async () => {
       const task = await addTask({ plannedDayId: 'day-1', timeBlockId: 'block-1' })
       const onUnassign = vi.fn()

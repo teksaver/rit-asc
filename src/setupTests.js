@@ -1,5 +1,24 @@
+import { vi } from 'vitest'
 import 'fake-indexeddb/auto'
 import '@testing-library/jest-dom/vitest'
+
+// jsdom n'implémente pas matchMedia : https://github.com/jsdom/jsdom/issues/1076
+// Sans mock, tout code qui l'invoque (ex. useMediaQuery) plante. Le mock par
+// défaut ne « matche » jamais (comportement mobile), ce qui reproduit l'ancien
+// fallback silencieux de useMediaQuery tout en rendant l'API appelable. Les
+// tests qui ont besoin de la branche desktop surchargent l'implémentation via
+// `window.matchMedia.mockImplementation(...)` puis la restaurent (cf.
+// WeekView.test.jsx, describe Story 5.6).
+if (typeof window.matchMedia !== 'function') {
+  window.matchMedia = vi.fn().mockImplementation((query) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => false,
+  }))
+}
 
 // jsdom does not implement <dialog> behavior (showModal/close just don't
 // exist on the prototype): https://github.com/jsdom/jsdom/issues/3294

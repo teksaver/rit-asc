@@ -632,6 +632,77 @@ describe('WeekView', () => {
     })
   })
 
+  describe('Compatibilité multi-écrans — branche desktop (Story 5.6)', () => {
+    // `matchMedia` n'est pas simulé nativement par jsdom (mock par défaut de
+    // src/setupTests.js : toujours `false`), donc `isDesktopDepot` vaut
+    // toujours `false` dans le reste de la suite. Cette branche (panneau
+    // Dépôt latéral au lieu du tiroir mobile) n'était exercée par aucun test
+    // avant cette story (cf. deferred-work.md).
+    function mockDesktopMatchMedia() {
+      const originalMatchMedia = window.matchMedia
+      window.matchMedia = vi.fn().mockImplementation((query) => ({
+        matches: true,
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }))
+      return () => {
+        window.matchMedia = originalMatchMedia
+      }
+    }
+
+    it('affiche le Dépôt dans le panneau latéral desktop plutôt que dans le tiroir mobile', async () => {
+      const restoreMatchMedia = mockDesktopMatchMedia()
+      try {
+        await seedInboxTask('Préparer le rapport')
+
+        render(<WeekView />)
+
+        const asideDepot = screen.getByRole('complementary', { name: 'Dépôt' })
+        expect(await within(asideDepot).findByText('Préparer le rapport')).toBeInTheDocument()
+        // Le tiroir mobile (<dialog>) ne doit jamais monter le même contenu en
+        // parallèle : deux <TaskCard> du même id dupliqueraient les id de
+        // <select>, invalidant le HTML.
+        const dialog = document.querySelector('dialog.week-view__depot-dialog')
+        expect(within(dialog).queryByText('Préparer le rapport')).not.toBeInTheDocument()
+      } finally {
+        restoreMatchMedia()
+      }
+    })
+
+    it("affiche le message d'erreur dans le panneau latéral desktop plutôt que dans le tiroir mobile", async () => {
+      const restoreMatchMedia = mockDesktopMatchMedia()
+      try {
+        const { plannedDayId, timeBlockId } = await seedPlannedDay({
+          date: '2026-07-06',
+          templateName: 'Lundi type',
+          block: { startTime: '09:00', endTime: '10:00' },
+        })
+        await seedInboxTask('Préparer le rapport')
+        vi.spyOn(db.tasks, 'update').mockRejectedValueOnce(new Error('boom'))
+
+        render(<WeekView />)
+
+        const asideDepot = screen.getByRole('complementary', { name: 'Dépôt' })
+        const taskRow = (await within(asideDepot).findByText('Préparer le rapport')).closest('.task-card')
+        fireEvent.change(within(taskRow).getByLabelText('Affecter à'), {
+          target: { value: `${plannedDayId}::${timeBlockId}` },
+        })
+
+        // La bannière desktop est un frère du panneau latéral (rendue avant
+        // `week-view__body` dans WeekView.jsx), pas un enfant de l'`<aside>`.
+        const alert = await screen.findByRole('alert')
+        expect(alert).toHaveTextContent(/impossible d.affecter/i)
+        const dialog = document.querySelector('dialog.week-view__depot-dialog')
+        expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument()
+        // Une seule instance à la fois (mobile ou desktop), jamais les deux.
+        expect(screen.getAllByRole('alert')).toHaveLength(1)
+      } finally {
+        restoreMatchMedia()
+      }
+    })
+  })
+
   describe('Assainissement des états asynchrones (Story 5.3)', () => {
     it("n'applique aria-busy et ne désactive que la tâche en cours d'affectation, pas les autres tâches du Dépôt", async () => {
       const { plannedDayId, timeBlockId } = await seedPlannedDay({

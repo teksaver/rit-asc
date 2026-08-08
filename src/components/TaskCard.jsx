@@ -46,6 +46,7 @@ export function TaskCard({
   const [swipeOffset, setSwipeOffset] = useState(0)
   const swipeStartXRef = useRef(null)
   const swipeStartYRef = useRef(null)
+  const lastPointerPositionRef = useRef({ x: 0, y: 0 })
   const gestureModeRef = useRef(null)
   const longPressTimerRef = useRef(null)
 
@@ -131,16 +132,28 @@ export function TaskCard({
     event.currentTarget.setPointerCapture(event.pointerId)
     swipeStartXRef.current = event.clientX
     swipeStartYRef.current = event.clientY
+    lastPointerPositionRef.current = { x: event.clientX, y: event.clientY }
     gestureModeRef.current = null
     if (draggable) {
       longPressTimerRef.current = setTimeout(() => {
-        if (gestureModeRef.current === null) beginDrag()
+        if (gestureModeRef.current !== null) return
+        // Un balayage horizontal lent qui n'a pas encore franchi
+        // SWIPE_DECIDE_THRESHOLD au moment où le minuteur se déclenche ne doit
+        // pas être accaparé par le glisser-déposer : on ne bascule que si le
+        // doigt est resté quasiment immobile (déplacement horizontal pas plus
+        // marqué que le vertical), le cas visé par une vraie pression longue.
+        const { x, y } = lastPointerPositionRef.current
+        const deltaX = x - swipeStartXRef.current
+        const deltaY = y - swipeStartYRef.current
+        if (Math.abs(deltaX) > Math.abs(deltaY)) return
+        beginDrag()
       }, LONG_PRESS_MS)
     }
   }
 
   const handlePointerMove = (event) => {
     if (!event.isPrimary || swipeStartXRef.current === null) return
+    lastPointerPositionRef.current = { x: event.clientX, y: event.clientY }
     const deltaX = event.clientX - swipeStartXRef.current
     const deltaY = event.clientY - swipeStartYRef.current
 

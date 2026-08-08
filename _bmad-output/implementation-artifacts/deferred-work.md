@@ -167,10 +167,6 @@
 - Verrouillage silencieux de l'interface (isSubmitting) [src/components/WeekView.jsx:150]
 - Permanence de l'état d'erreur [src/components/WeekView.jsx:88-102]
 
-## Deferred from: dev de la story 5-5-accessibilite-visuelle.md (2026-08-07)
-
-- Débordement horizontal de la barre d'onglets sur mobile (390px de large) [src/App.css] — pré-existant, non introduit par cette story : à 390px de large, la rangée d'onglets ("Aujourd'hui", "Semaine", "Dépôt", "Configuration", "Planification") dépasse la largeur du viewport (`scrollWidth` 543px vs `clientWidth` 390px) **même sans zoom**, ce qui force un défilement horizontal pour atteindre "Planification". Vérifié identique sur le commit de base (`62a89f9`, avant tout changement de cette story) via Playwright headless — donc non aggravé par la conversion `px→rem`. Aucun texte n'est tronqué/masqué (pas d'`overflow:hidden`), juste hors-écran. Relève probablement de la Story 5.6 (validation multi-navigateurs, NFR2) plutôt que de l'accessibilité visuelle (NFR8).
-
 ## Deferred from: code review of 5-5-accessibilite-visuelle.md (2026-08-07)
 - L'application possède 5 onglets au lieu de 4 [src/App.jsx] — deferred, pre-existing
 
@@ -221,10 +217,6 @@ _Source : `_bmad-output/implementation-artifacts/spec-5-5-corrections-findings-r
   summary: Un `importDatabase` qui échoue en cours de route laisse l'application sur une base partiellement remplacée, sans rechargement.
   evidence: La branche `catch` de `confirmRestore` affiche l'erreur et libère le verrou, mais ne planifie aucun rechargement. Le raisonnement qui justifie le rechargement sur le chemin de succès (« la base sur disque a bougé ») vaut tout autant ici si l'import a déjà écrit avant d'échouer. Antérieur à cette spec ; toucher à la sémantique du rechargement est explicitement en *Ask First*.
 
-- source_spec: `_bmad-output/implementation-artifacts/spec-5-3-corrections-findings-revue.md`
-  summary: La branche desktop de `WeekView` (`isDesktopDepot === true`) n'est exercée par aucun test.
-  evidence: `matchMedia` n'est pas simulé dans `src/setupTests.js`, donc `useMediaQuery('(min-width: 720px)')` renvoie toujours `false`. Le panneau Dépôt latéral et `{isDesktopDepot && errorBanner}` ne sont jamais rendus dans toute la suite. Lacune de couverture antérieure, à rapprocher de la Story 5.6 (validation multi-navigateurs/écrans).
-
 ## Deferred from: code review (2026-08-08)
 - Révocation d'URL Blob peu fiable (utilisation de setTimeout 0 pour la révocation)
 - Dégradation de performance par renders non mémoïsés dans WeekView
@@ -257,3 +249,9 @@ _Source : `_bmad-output/implementation-artifacts/spec-5-5-corrections-findings-r
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-4-corrections-findings-revue.md`
   summary: `isPlanBusyRef` est rendu un commit avant que `aria-disabled`/`aria-busy` ne retombent — brève fenêtre où un contrôle annoncé indisponible accepte un clic.
   evidence: Le `finally` de `performAssign`/`performDuplicate` remet le ref à `false` de façon synchrone, alors que `setIsAssigning(false)` n'est commité qu'au rendu suivant. C'est le miroir exact de la désynchronisation que le verrou visait à supprimer, mais dans le sens inoffensif : le clic accepté démarre une opération légitime qui reprend le verrou, aucune double écriture n'est possible. Corriger demanderait de libérer le verrou depuis un effet post-commit, soit une pièce mobile de plus pour un défaut purement cosmétique.
+
+## Deferred from: vérification manuelle mobile de la Story 5.6 (2026-08-08)
+
+- source_spec: `_bmad-output/implementation-artifacts/runbook-verification-navigateur-mobile.md`
+  summary: Une tâche assignée à une plage, marquée « terminée » (checkbox), puis retirée (swipe ou bouton « Retirer ») disparaît de toute l'interface — plus visible ni dans le Dépôt, ni dans la journée, ni nulle part ailleurs.
+  evidence: Repéré par Sylvain en test tactile réel (Chrome/Safari mobile). `unassignTask` [`src/components/TodayView.jsx:129`] remet `plannedDayId` à `UNASSIGNED_PLANNED_DAY_ID` et `timeBlockId` à `null`, mais ne touche jamais `status`. Le Dépôt (`WeekView.jsx`, `TaskList.jsx`, `TodayView.jsx`) interroge l'index composé `[status+plannedDayId]` avec `status: 'inbox'` : une tâche restée `completed` ne matche donc plus cette requête, ni celle du jour d'origine (dont le `plannedDayId` a changé). La ligne reste bien dans Dexie (pas de perte de données), simplement injoignable depuis l'UI — aucune vue « Terminées » n'existe pour la retrouver. Repéré en 2.3 (2026-07-04, 2e passe) comme « actuellement impossible à atteindre via l'UI » ; désormais atteignable depuis que la checkbox de complétion est exposée sur les tâches déjà assignées à une plage (Epic 3). Nécessite une décision produit (dé-cocher automatiquement au retrait ? vue « Terminées » dédiée ?) — action item ouvert dans `sprint-status.yaml` (epic 5), en attente d'une story dédiée. Hors périmètre NFR2 de la Story 5.6 (compatibilité multi-navigateurs/écrans).

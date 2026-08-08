@@ -22,9 +22,16 @@
   display: flex;
   gap: var(--spacing-sm);
   margin-top: var(--spacing-sm);
+  /* À 390px de large, les 4 onglets dépassent le viewport (débordement
+     constaté en Story 5.5, cf. deferred-work.md). Sans ce défilement scopé au
+     bandeau, c'est toute la page qui héritait du débordement horizontal —
+     ici seule la barre d'onglets défile, à taille et hitbox inchangées. */
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .app__nav-button {
+  flex-shrink: 0;
   border: none;
   border-radius: var(--radius-full);
   padding: 0 var(--spacing-md);

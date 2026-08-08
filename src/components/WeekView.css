@@ -111,11 +111,16 @@
   transition: filter 0.2s ease;
 }
 
-.week-view__duplicate:hover:not(:disabled) {
+.week-view__duplicate:hover:not(:disabled):not([aria-disabled='true']) {
   filter: brightness(0.95);
 }
 
-.week-view__duplicate:disabled {
+/* `:disabled` couvre le chargement initial, `[aria-disabled]` le verrou de
+   planification : ce dernier ne pose pas l'attribut natif pour ne pas arracher
+   le focus clavier (cf. WeekView.jsx), on remplace donc ici l'estompage que le
+   navigateur n'applique plus. Même parti pris que TaskCard.css. */
+.week-view__duplicate:disabled,
+.week-view__duplicate[aria-disabled='true'] {
   opacity: 0.6;
   cursor: not-allowed;
 }
@@ -381,10 +386,9 @@
   color: var(--color-text-primary);
 }
 
-.week-view__day-assign-field select:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
+/* Le `<select>` n'est plus jamais désactivé : changer une sélection n'écrit
+   rien en base, seul le bouton "Assigner" déclenche une mutation. La règle
+   `:disabled` qui vivait ici était devenue morte. */
 
 .week-view__day-assign-field select:focus-visible {
   outline: 2px solid var(--color-accent);
@@ -403,7 +407,9 @@
   cursor: pointer;
 }
 
-.week-view__day-assign-button:disabled {
+/* Le bouton ne porte jamais `disabled` (le verrou passe par `aria-disabled`,
+   cf. WeekView.jsx) : seul le sélecteur d'attribut est utile ici. */
+.week-view__day-assign-button[aria-disabled='true'] {
   opacity: 0.6;
   cursor: not-allowed;
 }

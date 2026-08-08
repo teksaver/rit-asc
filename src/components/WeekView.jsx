@@ -98,7 +98,9 @@ export function WeekView() {
   // Assignation de Journée Type et duplication de semaine (Story 5.4, reprend
   // la logique de l'ex-PlanningView). Verrou volontairement global (pas scopé
   // par date comme le Dépôt) : une seule mutation de structure de semaine à la
-  // fois, conformément à AD-7 et au `disabled={isBusy}` attendu par la story.
+  // fois, conformément à AD-7. Le verrou est porté par un ref lu
+  // synchroniquement et signalé par `aria-disabled`, non par `disabled` : un
+  // contrôle réellement désactivé perd le focus clavier au commit.
   const [templateSelections, setTemplateSelections] = useState({})
   const [isAssigning, setIsAssigning] = useState(false)
   const [assigningDate, setAssigningDate] = useState(null)
@@ -108,6 +110,14 @@ export function WeekView() {
   const planErrorSeqRef = useRef(0)
   const assignDialogRef = useRef(null)
   const assignTriggerRef = useRef(null)
+  // Même règle que `pendingTaskIdsRef` plus haut : les gardes de concurrence
+  // lisent le ref, jamais l'état. `isPlanBusy` vient de la fermeture de rendu et
+  // reste à `false` tant que React n'a pas re-rendu, donc deux clics synchrones
+  // passeraient tous les deux — et `plannedDays.date` étant un index unique, la
+  // seconde écriture lèverait une ConstraintError. L'état ne sert plus qu'à
+  // l'affichage (`aria-disabled`, `aria-busy`).
+  const isPlanBusyRef = useRef(false)
+  const pendingPlanActionRef = useRef(null)
   const isPlanBusy = isAssigning || isDuplicating || pendingPlanAction !== null
 
   // Le clamp vit à l'intérieur du updater fonctionnel (relit `previous`, pas la
@@ -151,10 +161,9 @@ export function WeekView() {
   )
   // Requête dédiée à la semaine N+1 : la grille affichée ne charge que la
   // semaine courante (ligne ci-dessus), mais la duplication (Story 5.4) doit
-  // savoir si la semaine cible porte déjà des affectations, pour proposer une
-  // confirmation d'écrasement et réutiliser leur `id` (le champ `date` est
-  // unique en base — écrire avec un nouvel id sur une date déjà prise lèverait
-  // une ConstraintError).
+  // savoir si la semaine cible porte déjà des affectations, pour proposer la
+  // confirmation d'écrasement. Elle ne sert QUE de détection de conflit côté
+  // IHM : les `id` écrits sont relus dans la transaction, pas pris ici.
   const nextWeekMondayISO = addDays(mondayISO, 7)
   const nextWeekSundayISO = addDays(sundayISO, 7)
   const nextWeekPlannedDays = useLiveQuery(
@@ -245,23 +254,49 @@ export function WeekView() {
     setPlanError({ text, key: planErrorSeqRef.current })
   }
 
-  const upsertPlannedDay = (date, dayTemplateId, existingId) =>
-    db.plannedDays.put({ id: existingId ?? crypto.randomUUID(), date, dayTemplateId })
+  // L'`id` cible est résolu DANS la transaction, pas lu dans les snapshots
+  // `useLiveQuery` du rendu : ceux-ci peuvent être périmés (second onglet, ou
+  // modale de confirmation restée ouverte un moment), et `plannedDays.date`
+  // étant unique, écrire un id périmé sur une date reprise entre-temps lèverait
+  // une ConstraintError. Lecture et écriture partageant la transaction, la date
+  // ne peut pas changer de main entre les deux.
+  const upsertPlannedDay = (date, dayTemplateId) =>
+    db.transaction('rw', db.plannedDays, async () => {
+      const existing = await db.plannedDays.where('date').equals(date).first()
+      await db.plannedDays.put({ id: existing?.id ?? crypto.randomUUID(), date, dayTemplateId })
+    })
 
   const openPlanConfirm = (action, triggerElement) => {
+    // showModal() lève InvalidStateError sur un <dialog> déjà ouvert — même
+    // garde qu'`openDepot` plus bas. Elle passe AVANT la prise du verrou :
+    // celui-ci vit dans un ref, il ne s'auto-répare donc pas comme l'état
+    // dérivé qu'il remplace. Une exception après l'avoir posé figerait toute la
+    // planification jusqu'au rechargement de la page.
+    const dialog = assignDialogRef.current
+    if (!dialog || dialog.open) return
+    dialog.showModal()
+    // Le verrou couvre toute la fenêtre modale : tant que la confirmation est
+    // en attente, aucune autre mutation de structure de semaine ne démarre.
+    isPlanBusyRef.current = true
+    pendingPlanActionRef.current = action
     assignTriggerRef.current = triggerElement
     setPendingPlanAction(action)
-    assignDialogRef.current?.showModal()
   }
 
-  // Le contrôle déclencheur (bouton "Assigner" ou "Dupliquer") redevient
-  // `disabled` tant que `pendingPlanAction` n'est pas retombé à `null` : un
-  // `.focus()` synchrone ici tomberait sur un élément encore désactivé (le
-  // commit React n'a pas encore eu lieu). Le rapatriement du focus est donc
-  // délégué à l'effet ci-dessous, qui ne s'exécute qu'une fois le re-rendu
-  // commité — même stratégie que le rapatriement de focus de la navigation
-  // temporelle plus haut dans ce composant.
+  // Le rapatriement du focus est délégué à l'effet ci-dessous plutôt qu'appelé
+  // ici : le déclencheur n'est certes plus `disabled`, mais il est encore dans
+  // le top-layer du <dialog> au moment du clic sur "Annuler"/"Confirmer". On
+  // attend donc que la fermeture soit commitée — même stratégie que le
+  // rapatriement de focus de la navigation temporelle plus haut.
   const closePlanConfirm = () => {
+    // Le verrou n'est rendu que si l'action en attente n'a jamais démarré
+    // (Échap, "Annuler", clic sur le fond). Sur le chemin de confirmation,
+    // `confirmPendingPlanAction` a déjà vidé ce ref et c'est le `finally` de
+    // l'écriture qui rendra le verrou : le relâcher ici laisserait une seconde
+    // mutation démarrer alors que la première est encore en vol — la modale
+    // reste fermable par Échap pendant toute la durée de l'écriture.
+    if (pendingPlanActionRef.current !== null) isPlanBusyRef.current = false
+    pendingPlanActionRef.current = null
     assignDialogRef.current?.close()
     if (isMountedRef.current) setPendingPlanAction(null)
   }
@@ -273,16 +308,17 @@ export function WeekView() {
     }
   }, [pendingPlanAction])
 
-  const performAssign = async (date, dayTemplateId, existingId) => {
+  const performAssign = async (date, dayTemplateId) => {
     setIsAssigning(true)
     setAssigningDate(date)
     setPlanError(null)
     try {
-      await upsertPlannedDay(date, dayTemplateId, existingId)
+      await upsertPlannedDay(date, dayTemplateId)
     } catch (err) {
       console.error(err)
       reportPlanError("Impossible d'assigner cette journée type.")
     } finally {
+      isPlanBusyRef.current = false
       if (isMountedRef.current) {
         setIsAssigning(false)
         setAssigningDate(null)
@@ -291,48 +327,83 @@ export function WeekView() {
   }
 
   const assignTemplate = (date, triggerElement) => {
-    if (isPlanBusy) return
+    if (isPlanBusyRef.current) return
     const dayTemplateId = templateSelections[date]
     if (!dayTemplateId) {
       reportPlanError('Choisissez une journée type avant de l’assigner.')
       return
     }
 
-    const existing = plannedDaysByDate[date]
-    if (existing) {
-      openPlanConfirm({ kind: 'assign', date, dayTemplateId, existingId: existing.id }, triggerElement)
+    // Détection de conflit : c'est bien le snapshot du rendu qui décide s'il faut
+    // demander confirmation (question d'IHM). Seule l'écriture, elle, relit la
+    // base — l'`id` de cette ligne n'est volontairement pas transporté.
+    if (plannedDaysByDate[date]) {
+      openPlanConfirm({ kind: 'assign', date, dayTemplateId }, triggerElement)
       return
     }
 
+    isPlanBusyRef.current = true
     performAssign(date, dayTemplateId)
   }
 
   const performDuplicate = async () => {
     setIsDuplicating(true)
     setPlanError(null)
+    let sourceWeekWasEmpty = false
     try {
       await db.transaction('rw', db.plannedDays, async () => {
+        // Les deux semaines sont relues ici, et non reprises des snapshots
+        // `useLiveQuery` : même raison que dans `upsertPlannedDay`. On écrit en
+        // direct plutôt que de repasser par `upsertPlannedDay`, qui relirait la
+        // base date par date là où deux lectures bornées suffisent.
+        const currentRows = await db.plannedDays
+          .where('date')
+          .between(mondayISO, sundayISO, true, true)
+          .toArray()
+        // `duplicateWeek` a déjà refusé de dupliquer une semaine vide, mais sur
+        // la foi du snapshot de rendu. On revérifie l'invariant sur la base :
+        // sans cela, une semaine source vidée entre-temps ne déclencherait que
+        // la branche `delete` ci-dessous — la "duplication" effacerait purement
+        // et simplement la semaine cible.
+        if (currentRows.length === 0) {
+          sourceWeekWasEmpty = true
+          return
+        }
+
+        const nextRows = await db.plannedDays
+          .where('date')
+          .between(nextWeekMondayISO, nextWeekSundayISO, true, true)
+          .toArray()
+        const currentRowsByDate = Object.fromEntries(currentRows.map((row) => [row.date, row]))
+        const nextRowsByDate = Object.fromEntries(nextRows.map((row) => [row.date, row]))
+
         for (const date of dates) {
           const nextDate = addDays(date, 7)
-          const current = plannedDaysByDate[date]
-          const existingNext = nextWeekPlannedDaysByDate[nextDate]
+          const current = currentRowsByDate[date]
+          const existingNext = nextRowsByDate[nextDate]
           if (current) {
-            await upsertPlannedDay(nextDate, current.dayTemplateId, existingNext?.id)
+            await db.plannedDays.put({
+              id: existingNext?.id ?? crypto.randomUUID(),
+              date: nextDate,
+              dayTemplateId: current.dayTemplateId,
+            })
           } else if (existingNext) {
             await db.plannedDays.delete(existingNext.id)
           }
         }
       })
+      if (sourceWeekWasEmpty) reportPlanError('Aucune journée planifiée cette semaine à dupliquer.')
     } catch (err) {
       console.error(err)
       reportPlanError('Impossible de dupliquer la semaine.')
     } finally {
+      isPlanBusyRef.current = false
       if (isMountedRef.current) setIsDuplicating(false)
     }
   }
 
   const duplicateWeek = (triggerElement) => {
-    if (isPlanBusy) return
+    if (isPlanBusyRef.current) return
 
     const hasCurrentAssignment = dates.some((date) => plannedDaysByDate[date])
     if (!hasCurrentAssignment) {
@@ -346,17 +417,31 @@ export function WeekView() {
       return
     }
 
+    isPlanBusyRef.current = true
     performDuplicate()
   }
 
+  // Le verrou est déjà pris par `openPlanConfirm`, il ne peut donc pas servir de
+  // garde ici : c'est le ref de l'action en attente qui joue ce rôle. Un second
+  // clic synchrone sur "Confirmer" le trouve déjà vidé et repart, là où
+  // `pendingPlanAction` (l'état) serait encore renseigné jusqu'au prochain commit.
   const confirmPendingPlanAction = async () => {
-    if (!pendingPlanAction) return
-    if (pendingPlanAction.kind === 'assign') {
-      await performAssign(pendingPlanAction.date, pendingPlanAction.dayTemplateId, pendingPlanAction.existingId)
-    } else if (pendingPlanAction.kind === 'duplicate') {
-      await performDuplicate()
+    const action = pendingPlanActionRef.current
+    if (!action) return
+    pendingPlanActionRef.current = null
+    // `finally` : les deux `perform*` avalent déjà leurs erreurs, mais un `kind`
+    // inattendu ou une exception future laisserait sinon la modale ouverte, le
+    // focus jamais rendu et le verrou pris.
+    try {
+      if (action.kind === 'assign') {
+        await performAssign(action.date, action.dayTemplateId)
+      } else if (action.kind === 'duplicate') {
+        await performDuplicate()
+      }
+    } finally {
+      isPlanBusyRef.current = false
+      closePlanConfirm()
     }
-    closePlanConfirm()
   }
 
   // showModal() lève InvalidStateError si le <dialog> est déjà ouvert (spec
@@ -536,7 +621,8 @@ export function WeekView() {
           <button
             type="button"
             className="week-view__duplicate"
-            disabled={isLoading || isPlanBusy}
+            disabled={isLoading}
+            aria-disabled={isPlanBusy ? 'true' : undefined}
             aria-busy={isDuplicating}
             onClick={(event) => duplicateWeek(event.currentTarget)}
           >
@@ -650,9 +736,12 @@ export function WeekView() {
                   <div className="week-view__day-assign">
                     <label className="week-view__day-assign-field">
                       Journée type
+                      {/* Pas de `disabled` ici : changer une sélection n'écrit
+                          rien en base, et neutraliser les sept sélecteurs de la
+                          semaine pendant l'assignation d'un seul jour
+                          recréerait le verrouillage d'écran global qu'on évite. */}
                       <select
                         value={templateSelections[date] ?? ''}
-                        disabled={isPlanBusy}
                         onChange={(event) =>
                           setTemplateSelections((current) => ({ ...current, [date]: event.target.value }))
                         }
@@ -667,8 +756,12 @@ export function WeekView() {
                     </label>
                     <button
                       type="button"
+                      // `aria-disabled` et non `disabled` : un contrôle réellement
+                      // désactivé sort de l'arbre d'accessibilité et le focus
+                      // clavier retombe sur <body> dès le commit. La garde
+                      // synchrone de `assignTemplate` protège déjà l'écriture.
                       className="week-view__day-assign-button"
-                      disabled={isPlanBusy}
+                      aria-disabled={isPlanBusy ? 'true' : undefined}
                       aria-busy={assigningDate === date}
                       onClick={(event) => assignTemplate(date, event.currentTarget)}
                     >
@@ -713,6 +806,11 @@ export function WeekView() {
         ref={assignDialogRef}
         className="week-view__assign-dialog"
         aria-label="Confirmation"
+        // `onClose` en plus d'`onCancel` : c'est l'événement que TOUTE voie de
+        // fermeture déclenche. Le verrou vivant dans un ref ne s'auto-répare
+        // pas — une fermeture par un chemin non prévu le laisserait pris et
+        // rendrait la planification inerte sans le moindre indice à l'écran.
+        onClose={closePlanConfirm}
         onCancel={closePlanConfirm}
         onClick={(event) => {
           if (event.target === assignDialogRef.current) closePlanConfirm()

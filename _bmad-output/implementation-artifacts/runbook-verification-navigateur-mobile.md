@@ -34,7 +34,13 @@
 
 5. **Vérifier le rendu responsive de la Vue Semaine** (desktop côte-à-côte vs mobile) une fois la Story 5.2 avancée : le Dépôt doit être accessible via tiroir/modale sur mobile sans casser le scroll de la grille des 7 jours.
 
-6. Répéter sur les navigateurs cibles disponibles (NFR2) : au minimum Safari iOS + Chrome Android. Firefox/Edge mobile en best-effort si disponibles.
+6. **Vérifier le focus clavier de la planification (Story 5.4)** — à faire au clavier, sur desktop :
+   - Vue Semaine, Tab jusqu'au bouton « Assigner » d'un jour non planifié, choisir une journée type, puis Entrée.
+   - ✅ Réussite attendue : pendant l'écriture, le bouton s'estompe (`aria-disabled`) mais **garde le focus** ; la touche Tab repart de ce bouton, pas du début du document.
+   - Même vérification sur « Dupliquer sur la semaine suivante ».
+   - **Pourquoi manuellement :** `jsdom` ne reproduit pas la perte de focus d'un élément passé en `disabled`. Les tests unitaires ne peuvent donc vérifier que le choix d'implémentation (absence de `disabled`, présence d'`aria-disabled`), jamais le comportement de focus lui-même. C'est le seul endroit où il se constate.
+
+7. Répéter sur les navigateurs cibles disponibles (NFR2) : au minimum Safari iOS + Chrome Android. Firefox/Edge mobile en best-effort si disponibles.
 
 ## Résultats
 

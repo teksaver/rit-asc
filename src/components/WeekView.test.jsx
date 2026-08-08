@@ -1084,7 +1084,7 @@ describe('WeekView', () => {
       const dayTemplateId = crypto.randomUUID()
       await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
       let resolvePut
-      vi.spyOn(db.plannedDays, 'put').mockImplementationOnce(
+      const putSpy = vi.spyOn(db.plannedDays, 'put').mockImplementationOnce(
         () =>
           new Promise((resolve) => {
             resolvePut = resolve
@@ -1101,6 +1101,9 @@ describe('WeekView', () => {
 
       expect(assignButton).toHaveAttribute('aria-busy', 'true')
 
+      // `put` n'est plus appelé de façon synchrone : la transaction relit
+      // d'abord la date pour résoudre l'id cible.
+      await waitFor(() => expect(putSpy).toHaveBeenCalled())
       resolvePut()
       await waitFor(() => expect(assignButton).not.toHaveAttribute('aria-busy', 'true'))
     })
@@ -1185,6 +1188,266 @@ describe('WeekView', () => {
 
       resolvePut()
       await waitFor(() => expect(duplicateButton).not.toHaveAttribute('aria-busy', 'true'))
+    })
+
+    describe('Findings de revue (verrou synchrone, focus, lecture transactionnelle)', () => {
+      // Les deux clics vivent dans le MÊME `act` : React ne commite rien entre
+      // eux, donc les deux handlers lisent la même fermeture de rendu. C'est
+      // précisément la fenêtre qu'une garde sur état React laisse ouverte.
+      async function doubleClick(element) {
+        await act(async () => {
+          element.click()
+          element.click()
+        })
+      }
+
+      it('ne crée qu’une seule journée planifiée sur un double clic synchrone sur Assigner', async () => {
+        const dayTemplateId = crypto.randomUUID()
+        await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+        const putSpy = vi.spyOn(db.plannedDays, 'put')
+
+        render(<WeekView />)
+        const mondayRow = (await screen.findByText('Lundi 06/07')).closest('li.week-view__day')
+        fireEvent.change(within(mondayRow).getByLabelText('Journée type'), {
+          target: { value: dayTemplateId },
+        })
+
+        await doubleClick(within(mondayRow).getByRole('button', { name: 'Assigner' }))
+
+        await waitFor(async () => {
+          expect(await db.plannedDays.toArray()).toHaveLength(1)
+        })
+        // Le compte d'écritures est l'assertion qui mord : `toHaveLength(1)`
+        // seul serait satisfait dès la première écriture, sans rien dire d'une
+        // seconde encore en vol. On purge les microtâches pour lui laisser le
+        // temps d'atterrir avant de compter.
+        await act(async () => {})
+        expect(putSpy).toHaveBeenCalledTimes(1)
+        // `plannedDays.date` est unique : sans verrou, la seconde écriture
+        // partirait avec un autre UUID et lèverait une ConstraintError.
+        expect(screen.queryByRole('alert')).toBeNull()
+      })
+
+      it('rend le verrou après une annulation : le bouton Assigner redevient actif', async () => {
+        const teletravailId = crypto.randomUUID()
+        const weekendId = crypto.randomUUID()
+        await db.dayTemplates.add({ id: teletravailId, name: 'Télétravail' })
+        await db.dayTemplates.add({ id: weekendId, name: 'Week-end' })
+        await db.plannedDays.add({ id: crypto.randomUUID(), date: '2026-07-06', dayTemplateId: teletravailId })
+
+        render(<WeekView />)
+        const mondayRow = (await screen.findByText('Lundi 06/07')).closest('li.week-view__day')
+        await within(mondayRow).findByText('Télétravail', { selector: '.week-view__day-template' })
+        fireEvent.change(within(mondayRow).getByLabelText('Journée type'), {
+          target: { value: weekendId },
+        })
+        const assignButton = within(mondayRow).getByRole('button', { name: 'Assigner' })
+        fireEvent.click(assignButton)
+        fireEvent.click(within(getAssignDialog()).getByRole('button', { name: 'Annuler' }))
+
+        // Un verrou en ref ne s'auto-répare pas : s'il n'est pas rendu ici, la
+        // planification reste inerte sans le moindre indice à l'écran.
+        await waitFor(() => expect(assignButton).not.toHaveAttribute('aria-disabled'))
+        // La journée existe toujours : le second clic doit rouvrir la
+        // confirmation, preuve que le chemin complet est de nouveau ouvert.
+        fireEvent.click(assignButton)
+        fireEvent.click(within(getAssignDialog()).getByRole('button', { name: 'Confirmer' }))
+
+        await waitFor(async () => {
+          const monday = await db.plannedDays.where('date').equals('2026-07-06').first()
+          expect(monday).toMatchObject({ dayTemplateId: weekendId })
+        })
+      })
+
+      it('rend le verrou après une écriture échouée', async () => {
+        const dayTemplateId = crypto.randomUUID()
+        await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+        vi.spyOn(console, 'error').mockImplementation(() => {})
+        vi.spyOn(db.plannedDays, 'put').mockRejectedValueOnce(new Error('boom'))
+
+        render(<WeekView />)
+        const mondayRow = (await screen.findByText('Lundi 06/07')).closest('li.week-view__day')
+        fireEvent.change(within(mondayRow).getByLabelText('Journée type'), {
+          target: { value: dayTemplateId },
+        })
+        const assignButton = within(mondayRow).getByRole('button', { name: 'Assigner' })
+        fireEvent.click(assignButton)
+
+        expect(await screen.findByRole('alert')).toHaveTextContent(/impossible d.assigner/i)
+        await waitFor(() => expect(assignButton).not.toHaveAttribute('aria-disabled'))
+
+        // Le verrou rendu, une seconde tentative doit réellement aboutir.
+        fireEvent.click(assignButton)
+        await waitFor(async () => {
+          expect(await db.plannedDays.toArray()).toHaveLength(1)
+        })
+      })
+
+      it('ne supprime pas la semaine cible quand la semaine source est vide en base', async () => {
+        const dayTemplateId = crypto.randomUUID()
+        await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+        const sourceId = crypto.randomUUID()
+        await db.plannedDays.add({ id: sourceId, date: '2026-07-06', dayTemplateId })
+        const targetId = crypto.randomUUID()
+        await db.plannedDays.add({ id: targetId, date: '2026-07-13', dayTemplateId })
+
+        render(<WeekView />)
+        await screen.findByText('Lundi 06/07')
+        const duplicateButton = screen.getByRole('button', { name: 'Dupliquer sur la semaine suivante' })
+        await waitFor(() => expect(duplicateButton).not.toBeDisabled())
+
+        // La semaine source se vide en base après le rendu. Sans revérification
+        // de l'invariant dans la transaction, la boucle ne ferait que dérouler
+        // sa branche `delete` : la « duplication » effacerait la semaine cible.
+        await db.plannedDays.delete(sourceId)
+        fireEvent.click(duplicateButton)
+        fireEvent.click(within(getAssignDialog()).getByRole('button', { name: 'Confirmer' }))
+
+        await waitFor(() => expect(duplicateButton).not.toHaveAttribute('aria-disabled'))
+        expect(await db.plannedDays.get(targetId)).toMatchObject({ date: '2026-07-13' })
+      })
+
+      it('n’écrit qu’une seule fois sur un double clic synchrone sur Confirmer', async () => {
+        const teletravailId = crypto.randomUUID()
+        const weekendId = crypto.randomUUID()
+        await db.dayTemplates.add({ id: teletravailId, name: 'Télétravail' })
+        await db.dayTemplates.add({ id: weekendId, name: 'Week-end' })
+        await db.plannedDays.add({ id: crypto.randomUUID(), date: '2026-07-06', dayTemplateId: teletravailId })
+
+        render(<WeekView />)
+        const mondayRow = (await screen.findByText('Lundi 06/07')).closest('li.week-view__day')
+        await within(mondayRow).findByText('Télétravail', { selector: '.week-view__day-template' })
+        fireEvent.change(within(mondayRow).getByLabelText('Journée type'), {
+          target: { value: weekendId },
+        })
+        fireEvent.click(within(mondayRow).getByRole('button', { name: 'Assigner' }))
+
+        const putSpy = vi.spyOn(db.plannedDays, 'put')
+        const dialog = getAssignDialog()
+        await doubleClick(within(dialog).getByRole('button', { name: 'Confirmer' }))
+
+        await waitFor(async () => {
+          const plannedDays = await db.plannedDays.toArray()
+          expect(plannedDays[0]).toMatchObject({ dayTemplateId: weekendId })
+        })
+        expect(putSpy).toHaveBeenCalledTimes(1)
+      })
+
+      it('conserve le focus clavier sur le bouton Assigner pendant une assignation directe', async () => {
+        const dayTemplateId = crypto.randomUUID()
+        await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+
+        render(<WeekView />)
+        const mondayRow = (await screen.findByText('Lundi 06/07')).closest('li.week-view__day')
+        fireEvent.change(within(mondayRow).getByLabelText('Journée type'), {
+          target: { value: dayTemplateId },
+        })
+
+        const assignButton = within(mondayRow).getByRole('button', { name: 'Assigner' })
+        assignButton.focus()
+        fireEvent.click(assignButton)
+
+        // Un `disabled` commité sortirait le bouton de l'arbre d'accessibilité
+        // et renverrait le focus sur <body> ; `aria-disabled` le laisse en place.
+        // jsdom ne simulant pas ce blur, c'est l'absence de `disabled` qui porte
+        // la valeur discriminante du test.
+        expect(document.activeElement).toBe(assignButton)
+        expect(assignButton).not.toBeDisabled()
+        expect(assignButton).toHaveAttribute('aria-disabled', 'true')
+
+        await waitFor(async () => {
+          expect(await db.plannedDays.toArray()).toHaveLength(1)
+        })
+        expect(document.activeElement).toBe(assignButton)
+      })
+
+      it('conserve le focus clavier sur le bouton Dupliquer pendant une duplication directe', async () => {
+        const dayTemplateId = crypto.randomUUID()
+        await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+        await db.plannedDays.add({ id: crypto.randomUUID(), date: '2026-07-06', dayTemplateId })
+
+        render(<WeekView />)
+        await screen.findByText('Lundi 06/07')
+        const duplicateButton = screen.getByRole('button', { name: 'Dupliquer sur la semaine suivante' })
+        await waitFor(() => expect(duplicateButton).not.toBeDisabled())
+
+        duplicateButton.focus()
+        fireEvent.click(duplicateButton)
+
+        expect(document.activeElement).toBe(duplicateButton)
+        // Assertion discriminante : jsdom ne reproduit pas la perte de focus
+        // d'un élément passé en `disabled`, contrairement aux navigateurs. Ce
+        // qui se teste ici, c'est donc que le bouton n'est jamais désactivé.
+        expect(duplicateButton).not.toBeDisabled()
+        expect(duplicateButton).toHaveAttribute('aria-disabled', 'true')
+
+        await waitFor(async () => {
+          expect(await db.plannedDays.toArray()).toHaveLength(2)
+        })
+        expect(document.activeElement).toBe(duplicateButton)
+      })
+
+      it('résout l’id en base au moment d’écrire, pas à l’ouverture de la confirmation', async () => {
+        const teletravailId = crypto.randomUUID()
+        const weekendId = crypto.randomUUID()
+        await db.dayTemplates.add({ id: teletravailId, name: 'Télétravail' })
+        await db.dayTemplates.add({ id: weekendId, name: 'Week-end' })
+        const staleId = crypto.randomUUID()
+        await db.plannedDays.add({ id: staleId, date: '2026-07-06', dayTemplateId: teletravailId })
+
+        render(<WeekView />)
+        const mondayRow = (await screen.findByText('Lundi 06/07')).closest('li.week-view__day')
+        await within(mondayRow).findByText('Télétravail', { selector: '.week-view__day-template' })
+        fireEvent.change(within(mondayRow).getByLabelText('Journée type'), {
+          target: { value: weekendId },
+        })
+        fireEvent.click(within(mondayRow).getByRole('button', { name: 'Assigner' }))
+
+        // Modale ouverte : un second onglet remplace la ligne. `pendingPlanAction`
+        // vit dans un état React qu'aucun rafraîchissement de `useLiveQuery` ne
+        // met à jour — un id transporté là y resterait périmé indéfiniment.
+        await db.plannedDays.delete(staleId)
+        const freshId = crypto.randomUUID()
+        await db.plannedDays.add({ id: freshId, date: '2026-07-06', dayTemplateId: teletravailId })
+
+        const dialog = getAssignDialog()
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Confirmer' }))
+
+        await waitFor(async () => {
+          const monday = await db.plannedDays.where('date').equals('2026-07-06').first()
+          expect(monday).toMatchObject({ id: freshId, dayTemplateId: weekendId })
+        })
+        expect(screen.queryByRole('alert')).toBeNull()
+        expect(await db.plannedDays.toArray()).toHaveLength(1)
+      })
+
+      it('réutilise l’id réellement présent en base pour la semaine cible d’une duplication', async () => {
+        const dayTemplateId = crypto.randomUUID()
+        await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+        await db.plannedDays.add({ id: crypto.randomUUID(), date: '2026-07-06', dayTemplateId })
+
+        render(<WeekView />)
+        await screen.findByText('Lundi 06/07')
+        const duplicateButton = screen.getByRole('button', { name: 'Dupliquer sur la semaine suivante' })
+        await waitFor(() => expect(duplicateButton).not.toBeDisabled())
+
+        // Garde-fou de non-régression, pas une preuve du correctif : la semaine
+        // cible se garnit après le rendu, mais `useLiveQuery` rafraîchit son
+        // snapshot avant le clic dans un même processus. La staleness réelle que
+        // corrige la lecture transactionnelle est inter-onglets, hors de portée
+        // de jsdom ; c'est le test de la modale ci-dessus qui la démontre.
+        const unseenId = crypto.randomUUID()
+        await db.plannedDays.add({ id: unseenId, date: '2026-07-13', dayTemplateId })
+
+        fireEvent.click(duplicateButton)
+
+        await waitFor(async () => {
+          const nextMonday = await db.plannedDays.where('date').equals('2026-07-13').first()
+          expect(nextMonday).toMatchObject({ id: unseenId, dayTemplateId })
+        })
+        expect(screen.queryByRole('alert')).toBeNull()
+        expect(await db.plannedDays.toArray()).toHaveLength(2)
+      })
     })
   })
 })

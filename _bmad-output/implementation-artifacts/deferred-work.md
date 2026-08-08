@@ -243,3 +243,17 @@ _Source : `_bmad-output/implementation-artifacts/spec-5-5-corrections-findings-r
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-3-corrections-findings-revue-2.md`
   summary: La garde `if (disabled) return` du bouton « Retirer » de `TaskCard`, son `aria-disabled` et la règle CSS associée ne sont exercés par aucun test.
   evidence: `WeekView` ne passe pas `onUnassign`, le bouton n'y est donc jamais rendu ; `TaskCard.test.jsx` ne couvre que les gestes ; `TodayView.test.jsx` teste « Retirer » mais jamais en état `isSubmitting`. Le chemin est correct par construction mais non couvert — à traiter avec la couverture de `TodayView`.
+
+## Deferred from: code review (spec-5-4-corrections-findings-revue.md)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-4-corrections-findings-revue.md`
+  summary: La détection de conflit d'écrasement s'appuie sur le snapshot `useLiveQuery` alors que l'écriture relit la base — une journée créée par un autre onglet peut donc être écrasée sans la confirmation prévue.
+  evidence: `assignTemplate` et `duplicateWeek` décident d'afficher la modale à partir de `plannedDaysByDate` / `nextWeekPlannedDaysByDate`, snapshots du rendu. Depuis la lecture transactionnelle, ce cas ne lève plus de `ConstraintError` : il aboutit silencieusement. L'arbitrage est réel — avant, l'utilisateur voyait un message d'erreur ; désormais il ne voit rien. Corriger demande de détecter le conflit DANS la transaction et de remonter une demande de confirmation, soit un changement de « quand la confirmation est demandée », explicitement placé sous « Ask First » par la spec de ce round.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-4-corrections-findings-revue.md`
+  summary: Supprimer un `plannedDay` lors d'une duplication laisse orphelines les tâches qui le référencent — elles disparaissent du Dépôt comme de la semaine.
+  evidence: La branche `else if (existingNext) await db.plannedDays.delete(existingNext.id)` de `performDuplicate` ne touche pas `db.tasks`, et la portée de la transaction (`'rw', db.plannedDays`) le lui interdirait de toute façon. Les tâches concernées gardent un `plannedDayId` pointant vers une ligne disparue : leur `status`/`plannedDayId` ne correspond plus au sentinelle `UNASSIGNED_PLANNED_DAY_ID`, elles ne reviennent donc jamais au Dépôt. Défaut préexistant à ce round (la branche `delete` vient de la Story 5.4 elle-même) ; le traiter demande d'élargir la portée transactionnelle et de décider du sort des tâches (retour au Dépôt ? suppression ?), soit une décision produit.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-4-corrections-findings-revue.md`
+  summary: `isPlanBusyRef` est rendu un commit avant que `aria-disabled`/`aria-busy` ne retombent — brève fenêtre où un contrôle annoncé indisponible accepte un clic.
+  evidence: Le `finally` de `performAssign`/`performDuplicate` remet le ref à `false` de façon synchrone, alors que `setIsAssigning(false)` n'est commité qu'au rendu suivant. C'est le miroir exact de la désynchronisation que le verrou visait à supprimer, mais dans le sens inoffensif : le clic accepté démarre une opération légitime qui reprend le verrou, aucune double écriture n'est possible. Corriger demanderait de libérer le verrou depuis un effet post-commit, soit une pièce mobile de plus pour un défaut purement cosmétique.

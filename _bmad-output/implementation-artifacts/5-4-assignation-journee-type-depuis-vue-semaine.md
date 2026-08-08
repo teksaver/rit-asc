@@ -43,9 +43,9 @@ L'assignation des journées types depuis un écran dédié (Planification) crée
 
 ### Review Findings
 
-- [ ] [Review][Patch] Absence de verrou synchrone (useRef) pour le contrôle de concurrence et la confirmation [src/components/WeekView.jsx]
-- [ ] [Review][Patch] Perte du focus clavier lors d'une assignation ou duplication directe [src/components/WeekView.jsx]
-- [ ] [Review][Patch] Utilisation d'un état React obsolète (stale closure) dans la transaction Dexie [src/components/WeekView.jsx]
+- [x] [Review][Patch] Absence de verrou synchrone (useRef) pour le contrôle de concurrence et la confirmation [src/components/WeekView.jsx] — corrigé (spec-5-4-corrections-findings-revue.md)
+- [x] [Review][Patch] Perte du focus clavier lors d'une assignation ou duplication directe [src/components/WeekView.jsx] — corrigé (spec-5-4-corrections-findings-revue.md)
+- [x] [Review][Patch] Utilisation d'un état React obsolète (stale closure) dans la transaction Dexie [src/components/WeekView.jsx] — corrigé (spec-5-4-corrections-findings-revue.md)
 
 ## 🛠 Developer Context & Technical Guardrails
 
@@ -65,7 +65,7 @@ L'assignation des journées types depuis un écran dédié (Planification) crée
 ### Architecture Compliance (Non-Negotiable)
 
 - **AD-1 (Single Source of Truth Locale) / AD-2 (Planification Manuelle Isolée) :** La planification reste purement déclarative et déclenchée par une action de l'utilisateur.
-- **AD-7 (Concurrence et Sécurité d'Écriture) :** Les opérations de duplication ou d'assignation en rafale doivent être bloquées (ex: `disabled={isBusy}` et verrou avec `useRef` lu synchroniquement pour les mutations asynchrones).
+- **AD-7 (Concurrence et Sécurité d'Écriture) :** Les opérations de duplication ou d'assignation en rafale doivent être bloquées par un verrou en `useRef` lu synchroniquement — une garde sur un état React laisse passer deux clics avant le commit. **Correction post-revue :** la rédaction initiale de cette ligne citait `disabled={isBusy}` comme mécanisme attendu ; c'était une erreur, un `disabled` commité arrache le focus clavier. L'indisponibilité se signale par `aria-disabled` (précédent `TaskCard.jsx`), la protection fonctionnelle reposant entièrement sur le verrou.
 
 ### Library & Framework Requirements
 
@@ -131,3 +131,6 @@ Ultimate context engine analysis completed - comprehensive developer guide creat
 ## Change Log
 
 - 2026-08-08 : Assignation de Journée Type et duplication de semaine déplacées de `PlanningView` vers `WeekView` ; onglet "Planification" retiré (4 onglets restants) ; liens morts de `TodayView` redirigés vers `#/semaine` ; `PlanningView.jsx/.css/.test.jsx` supprimés. `vitest run` (210/210) et `oxlint` verts.
+- 2026-08-08 : Les 3 findings de revue sont appliqués (`spec-5-4-corrections-findings-revue.md`). Le chemin d'écriture de la planification reprend enfin les patterns déjà présents dans le composant : verrou miroir `isPlanBusyRef` (calqué sur `pendingTaskIdsRef` du Dépôt) posé sur les trois points d'entrée dont « Confirmer », qui n'en avait aucun ; `aria-disabled` au lieu de `disabled` sur les déclencheurs (précédent `TaskCard.jsx:343`), le `<select>` n'étant plus neutralisé du tout puisqu'il n'écrit rien ; `id` cible résolu dans la transaction plutôt que transporté depuis un snapshot `useLiveQuery`. 6 tests ajoutés, `vitest run` (216/216) et `oxlint` verts.
+- 2026-08-08 : Round de revue adverse sur le correctif lui-même (Blind Hunter + Edge Case Hunter). 9 findings retenus, dont deux régressions introduites par le correctif : (a) `closePlanConfirm` relâchait le verrou alors qu'une écriture était encore en vol — Échap pendant une confirmation ouvrait une mutation concurrente ; (b) **perte de données** — `performDuplicate` relisant désormais la base, une semaine source vidée entre-temps ne déroulait plus que sa branche `delete` et effaçait la semaine cible. Durcissements associés : `onClose` sur le `<dialog>` comme point de remise à zéro unique du verrou (un ref ne s'auto-répare pas, contrairement à l'état dérivé qu'il remplace), garde `showModal()` alignée sur `openDepot`, `closePlanConfirm()` passé en `finally`, règles CSS `[aria-disabled]` rétablissant l'estompage que le retrait de `disabled` avait supprimé, et 3 tests de libération du verrou (annulation, écriture échouée, semaine source vide). 3 constats différés dans `deferred-work.md`.
+- 2026-08-08 : **Limite de vérification à connaître** — jsdom ne reproduit pas la perte de focus d'un élément passé en `disabled`. Les tests de focus ne discriminent donc que via l'absence de `disabled` et la présence d'`aria-disabled` ; le comportement de focus lui-même reste à confirmer en navigateur réel (runbook mobile existant). De même, la staleness inter-onglets visée par le 3ᵉ finding n'est pas reproductible sous `fake-indexeddb` — `useLiveQuery` rafraîchit son snapshot dans le même processus. Elle est démontrée par le chemin de la modale, dont l'action en attente vit dans un état React qu'aucun rafraîchissement ne met à jour.

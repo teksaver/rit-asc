@@ -27,6 +27,28 @@ describe('App', () => {
     expect(screen.getByRole('heading', { name: "Aujourd'hui", level: 1 })).toBeInTheDocument()
   })
 
+  it("ramène l'onglet focalisé dans le champ visible de la barre d'onglets (Story 5.6)", () => {
+    // La barre d'onglets défile horizontalement à partir de ~390px ; le
+    // navigateur n'y amène pas toujours l'onglet focalisé de lui-même, ce qui
+    // laisserait un utilisateur au clavier sur une cible hors écran. jsdom ne
+    // calcule aucune mise en page : on vérifie l'appel, la position réelle
+    // relevant de la vérification en navigateur (cf. Dev Agent Record 5.6).
+    // Installation directe et non `vi.spyOn` : jsdom ne définit pas du tout
+    // `scrollIntoView` (« The property is not defined on the object »), il n'y
+    // a donc rien à espionner. C'est aussi ce qui justifie l'appel optionnel
+    // côté App.jsx.
+    const scrollIntoView = vi.fn()
+    HTMLElement.prototype.scrollIntoView = scrollIntoView
+    try {
+      render(<App />)
+      screen.getByRole('button', { name: 'Configuration' }).focus()
+
+      expect(scrollIntoView).toHaveBeenCalledWith({ inline: 'nearest', block: 'nearest' })
+    } finally {
+      delete HTMLElement.prototype.scrollIntoView
+    }
+  })
+
   it('navigates to Dépôt and updates the hash', async () => {
     render(<App />)
 

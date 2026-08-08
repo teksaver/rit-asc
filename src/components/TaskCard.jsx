@@ -14,6 +14,17 @@ const SWIPE_OPEN_THRESHOLD = 60
 const DRAG_VERTICAL_THRESHOLD = 24
 const SWIPE_DECIDE_THRESHOLD = 10
 const LONG_PRESS_MS = 350
+// Tolérance de tremblement du pouce pendant une pression longue : en dessous de
+// cette excursion horizontale, le doigt est considéré immobile. Un pouce posé
+// dérive presque toujours de 1 à 3px, et sans cette zone morte la moindre
+// dérive (1px) suffisait à annuler le glisser-déposer d'une vraie pression
+// longue. Au-delà, le doigt balaye et on lui laisse la main.
+//
+// La borne haute utile est SWIPE_DECIDE_THRESHOLD : passé 10px de déplacement
+// horizontal, `gestureModeRef` vaut déjà 'swipe' et le minuteur sort avant
+// d'atteindre ce test. Le porter à 10 ou plus désactiverait donc entièrement
+// le garde-fou au lieu de « tolérer plus de tremblement ».
+const LONG_PRESS_JITTER_THRESHOLD = 4
 const STAGNATION_THRESHOLD_MS = 48 * 60 * 60 * 1000
 // La carte reste montée sans re-render tant que rien d'autre ne change en base ;
 // sans ce tick périodique, une tâche qui franchit le seuil de 48h pendant que
@@ -49,6 +60,13 @@ export function TaskCard({
   const lastPointerPositionRef = useRef({ x: 0, y: 0 })
   const gestureModeRef = useRef(null)
   const longPressTimerRef = useRef(null)
+  // Origine de la fenêtre d'immobilité courante, et plus grande excursion
+  // horizontale observée depuis cette origine. On retient l'excursion maximale
+  // et non la position au moment du tir : un balayage lent qui repart vers son
+  // point de départ (le pouce « roule » sur le verre) se présenterait sinon
+  // comme un doigt immobile et se ferait accaparer par le glisser-déposer.
+  const longPressAnchorXRef = useRef(0)
+  const longPressExcursionRef = useRef(0)
 
   const isCompleted = task.status === 'completed'
   const isAssignedToBlock = Boolean(task.timeBlockId)
@@ -126,6 +144,26 @@ export function TaskCard({
     }
   }
 
+  // Le minuteur se ré-arme au lieu d'abandonner : sans cela, une seule dérive
+  // horizontale au début du geste condamnait le glisser-déposer pour tout le
+  // reste de l'appui (le doigt avait beau s'immobiliser trois secondes, plus
+  // rien ne pouvait décoller la carte). La règle devient « décoller dès que le
+  // doigt est resté horizontalement immobile pendant LONG_PRESS_MS ».
+  const armLongPressTimer = () => {
+    longPressTimerRef.current = setTimeout(() => {
+      if (gestureModeRef.current !== null) return
+      if (longPressExcursionRef.current > LONG_PRESS_JITTER_THRESHOLD) {
+        // Le doigt a balayé pendant la fenêtre écoulée : on lui laisse la main,
+        // et on rouvre une fenêtre depuis sa position actuelle.
+        longPressAnchorXRef.current = lastPointerPositionRef.current.x
+        longPressExcursionRef.current = 0
+        armLongPressTimer()
+        return
+      }
+      beginDrag()
+    }, LONG_PRESS_MS)
+  }
+
   const handlePointerDown = (event) => {
     if (!event.isPrimary || disabled || isInteractiveTarget(event)) return
     clearLongPressTimer()
@@ -133,27 +171,19 @@ export function TaskCard({
     swipeStartXRef.current = event.clientX
     swipeStartYRef.current = event.clientY
     lastPointerPositionRef.current = { x: event.clientX, y: event.clientY }
+    longPressAnchorXRef.current = event.clientX
+    longPressExcursionRef.current = 0
     gestureModeRef.current = null
-    if (draggable) {
-      longPressTimerRef.current = setTimeout(() => {
-        if (gestureModeRef.current !== null) return
-        // Un balayage horizontal lent qui n'a pas encore franchi
-        // SWIPE_DECIDE_THRESHOLD au moment où le minuteur se déclenche ne doit
-        // pas être accaparé par le glisser-déposer : on ne bascule que si le
-        // doigt est resté quasiment immobile (déplacement horizontal pas plus
-        // marqué que le vertical), le cas visé par une vraie pression longue.
-        const { x, y } = lastPointerPositionRef.current
-        const deltaX = x - swipeStartXRef.current
-        const deltaY = y - swipeStartYRef.current
-        if (Math.abs(deltaX) > Math.abs(deltaY)) return
-        beginDrag()
-      }, LONG_PRESS_MS)
-    }
+    if (draggable) armLongPressTimer()
   }
 
   const handlePointerMove = (event) => {
     if (!event.isPrimary || swipeStartXRef.current === null) return
     lastPointerPositionRef.current = { x: event.clientX, y: event.clientY }
+    longPressExcursionRef.current = Math.max(
+      longPressExcursionRef.current,
+      Math.abs(event.clientX - longPressAnchorXRef.current),
+    )
     const deltaX = event.clientX - swipeStartXRef.current
     const deltaY = event.clientY - swipeStartYRef.current
 
@@ -197,13 +227,24 @@ export function TaskCard({
       return
     }
 
-    if (Math.abs(deltaY) < 30) {
+    // Un mode 'swipe' déjà tranché fait foi : la carte a suivi le doigt, la
+    // relâcher sans rien faire parce que la dérive verticale a dépassé un seuil
+    // *après coup* laisserait un geste visiblement engagé sans effet. Sinon on
+    // réutilise DRAG_VERTICAL_THRESHOLD, le seuil qui décide déjà du mode dans
+    // handlePointerMove — la valeur 30 codée en dur ici s'en écartait, ouvrant
+    // deux trous : un geste à 24 < |deltaY| < 30 agissait sans avoir jamais
+    // donné de retour visuel, et un swipe engagé puis dérivé au-delà de 30
+    // n'agissait pas malgré son retour visuel.
+    if (mode === 'swipe' || Math.abs(deltaY) <= DRAG_VERTICAL_THRESHOLD) {
       if (deltaX >= SWIPE_OPEN_THRESHOLD) {
         setIsEnrichmentOpen(true)
       } else if (deltaX <= -SWIPE_OPEN_THRESHOLD) {
         if (isEnrichmentOpen) {
           setIsEnrichmentOpen(false)
-        } else if (isAssignedToBlock && onUnassign) {
+        } else if (isAssignedToBlock && onUnassign && !disabled) {
+          // `disabled` revérifié au relâchement, comme le fait déjà endDrag :
+          // le verrou d'écriture peut s'engager pendant le geste, et une
+          // désaffectation par balayage passerait sinon au travers.
           onUnassign(task.id)
         }
       }

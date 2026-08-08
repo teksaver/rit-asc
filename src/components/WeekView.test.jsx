@@ -595,7 +595,6 @@ describe('WeekView', () => {
     it('ferme le tiroir Dépôt si la fenêtre franchit le seuil desktop pendant qu’il est ouvert', async () => {
       await seedInboxTask('Préparer le rapport')
 
-      const originalMatchMedia = window.matchMedia
       let changeHandler
       const mediaQueryList = {
         matches: false,
@@ -604,7 +603,11 @@ describe('WeekView', () => {
         },
         removeEventListener: () => {},
       }
-      window.matchMedia = vi.fn().mockReturnValue(mediaQueryList)
+      // `vi.spyOn` plutôt qu'une réaffectation de `window.matchMedia` : le mock
+      // global de setupTests.js reste en place sous le espion et `mockRestore`
+      // le rétablit à l'identique. Une réaffectation, elle, le jette
+      // définitivement et laisse la restauration à la charge du test.
+      const matchMediaSpy = vi.spyOn(window, 'matchMedia').mockReturnValue(mediaQueryList)
 
       try {
         render(<WeekView />)
@@ -627,7 +630,7 @@ describe('WeekView', () => {
         const asideDepot = screen.getByRole('complementary', { name: 'Dépôt' })
         expect(within(asideDepot).getByText('Préparer le rapport')).toBeInTheDocument()
       } finally {
-        window.matchMedia = originalMatchMedia
+        matchMediaSpy.mockRestore()
       }
     })
   })
@@ -638,17 +641,26 @@ describe('WeekView', () => {
     // toujours `false` dans le reste de la suite. Cette branche (panneau
     // Dépôt latéral au lieu du tiroir mobile) n'était exercée par aucun test
     // avant cette story (cf. deferred-work.md).
+    // Surcharge par espion et non par réaffectation de `window.matchMedia` :
+    // le mock global de setupTests.js survit sous l'espion et `mockRestore` le
+    // rétablit à l'identique, y compris si l'assertion lève.
+    // Le point d'arrêt est reproduit à l'identique et non « toujours vrai » :
+    // un mock qui renvoie `matches: true` pour n'importe quelle requête
+    // laisserait passer une dérive entre le point d'arrêt JS (useMediaQuery) et
+    // celui du CSS (@media dans WeekView.css) — précisément la panne que ces
+    // tests existent pour attraper, jsdom ne calculant aucune mise en page.
+    const DESKTOP_QUERY = '(min-width: 720px)'
+
     function mockDesktopMatchMedia() {
-      const originalMatchMedia = window.matchMedia
-      window.matchMedia = vi.fn().mockImplementation((query) => ({
-        matches: true,
+      const matchMediaSpy = vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+        matches: query === DESKTOP_QUERY,
         media: query,
+        onchange: null,
         addEventListener: () => {},
         removeEventListener: () => {},
+        dispatchEvent: () => false,
       }))
-      return () => {
-        window.matchMedia = originalMatchMedia
-      }
+      return () => matchMediaSpy.mockRestore()
     }
 
     it('affiche le Dépôt dans le panneau latéral desktop plutôt que dans le tiroir mobile', async () => {
@@ -693,10 +705,15 @@ describe('WeekView', () => {
         // `week-view__body` dans WeekView.jsx), pas un enfant de l'`<aside>`.
         const alert = await screen.findByRole('alert')
         expect(alert).toHaveTextContent(/impossible d.affecter/i)
+        // Requêtes DOM brutes et non `*ByRole` : le tiroir est fermé, or jsdom
+        // lui applique `display: none`, et `*ByRole` ignore tout ce qui est
+        // masqué. Une bannière dupliquée dans le tiroir échapperait donc à
+        // `queryByRole` comme à `getAllByRole`, rendant les deux assertions
+        // incapables d'échouer.
         const dialog = document.querySelector('dialog.week-view__depot-dialog')
-        expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument()
+        expect(dialog.querySelector('[role="alert"]')).toBeNull()
         // Une seule instance à la fois (mobile ou desktop), jamais les deux.
-        expect(screen.getAllByRole('alert')).toHaveLength(1)
+        expect(document.querySelectorAll('[role="alert"]')).toHaveLength(1)
       } finally {
         restoreMatchMedia()
       }

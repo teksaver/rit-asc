@@ -1,4 +1,3 @@
-import { vi } from 'vitest'
 import 'fake-indexeddb/auto'
 import '@testing-library/jest-dom/vitest'
 
@@ -7,17 +6,26 @@ import '@testing-library/jest-dom/vitest'
 // défaut ne « matche » jamais (comportement mobile), ce qui reproduit l'ancien
 // fallback silencieux de useMediaQuery tout en rendant l'API appelable. Les
 // tests qui ont besoin de la branche desktop surchargent l'implémentation via
-// `window.matchMedia.mockImplementation(...)` puis la restaurent (cf.
-// WeekView.test.jsx, describe Story 5.6).
+// `vi.spyOn(window, 'matchMedia').mockImplementation(...)` puis la restaurent
+// par `mockRestore()` (cf. WeekView.test.jsx, describe Story 5.6). Ne jamais
+// réaffecter `window.matchMedia` directement : ce défaut par défaut serait
+// jeté et sa restauration reposerait sur le seul `finally` du test.
+//
+// Fonction ordinaire et NON `vi.fn()`, volontairement : `vi.spyOn` sur une
+// propriété qui est déjà un mock renvoie ce mock au lieu de l'envelopper. Le
+// `vi.restoreAllMocks()` des suites en effacerait alors l'implémentation, et
+// `matchMedia` renverrait `undefined` pour tout le reste du fichier de test.
+// Avec une fonction ordinaire, l'espion enveloppe réellement ce défaut et
+// toute restauration — explicite ou via `restoreAllMocks` — le rétablit.
 if (typeof window.matchMedia !== 'function') {
-  window.matchMedia = vi.fn().mockImplementation((query) => ({
+  window.matchMedia = (query) => ({
     matches: false,
     media: query,
     onchange: null,
     addEventListener: () => {},
     removeEventListener: () => {},
     dispatchEvent: () => false,
-  }))
+  })
 }
 
 // jsdom does not implement <dialog> behavior (showModal/close just don't

@@ -185,7 +185,21 @@ function App() {
     <div className="app">
       <header className="app__header">
         <h1 className="app__title">{titlesByView[view]}</h1>
-        <nav className="app__nav" aria-label="Navigation principale">
+        <nav
+          className="app__nav"
+          aria-label="Navigation principale"
+          // Depuis que le bandeau défile horizontalement (Story 5.6, App.css),
+          // le navigateur n'amène pas toujours de lui-même l'onglet focalisé
+          // dans le champ visible : mesuré à 390px sur Chromium, Firefox et
+          // WebKit, tabuler jusqu'au dernier onglet le laissait ~46px hors du
+          // bandeau, donc un utilisateur au clavier perdait de vue sa cible.
+          // `onFocus` de React repose sur `focusin`, qui remonte : un seul
+          // gestionnaire sur le bandeau suffit pour les quatre boutons.
+          onFocus={(event) => {
+            // Optionnel : jsdom n'implémente pas scrollIntoView.
+            event.target.scrollIntoView?.({ inline: 'nearest', block: 'nearest' })
+          }}
+        >
           <button
             type="button"
             className={cx('app__nav-button', view === 'aujourdhui' && 'app__nav-button--active')}

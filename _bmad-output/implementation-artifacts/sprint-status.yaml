@@ -93,7 +93,7 @@ development_status:
   5-3-chore-assainissement-etats-ui: done       # clôturée le 2026-08-08. 2 rounds de findings traités (round 1 : 4/5 ; round 2 : 4/5 + 1 constat de process), specs spec-5-3-corrections-findings-revue{,-2}.md ; 3 constats différés
   5-4-assignation-journee-type-depuis-vue-semaine: done   # ex-6.2, déplacée le 2026-07-28. Findings de revue appliqués (spec-5-4-corrections-findings-revue.md) + round adverse sur le correctif ; 3 constats différés
   5-5-accessibilite-visuelle: done           # ex-4.8, couvre NFR8 (contrastes, Dynamic Type). Findings de revue appliqués (spec-5-5-corrections-findings-revue.md) ; reste la confirmation visuelle du battement stagnant par le PO
-  5-6-validation-multi-navigateurs: review     # ex-4.9, couvre NFR2 (compatibilité navigateurs/écrans). Vérification manuelle mobile attestée (Sylvain, 2026-08-08) ; 1 bug découvert et corrigé (swipe/pression longue), 1 bug hors périmètre consigné en action item.
+  5-6-validation-multi-navigateurs: review     # ex-4.9, couvre NFR2 (compatibilité navigateurs/écrans). Vérification manuelle mobile attestée (Sylvain, 2026-08-08) ; 1 bug découvert et corrigé (swipe/pression longue), 1 bug hors périmètre consigné en action item. 2 rounds de findings traités (5 findings, puis round adversarial : 9 corrigés / 3 différés). AC1 : les 3 moteurs (Chromium/Gecko/WebKit) vérifiés en headless — reste à trancher si une passe bureau réelle est exigée avant clôture.
   epic-5-retrospective: optional
 
   # ── Epic 6 : Le Moteur de Routines et Journées Types (Issue #7) ─────────────

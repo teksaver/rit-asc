@@ -45,7 +45,7 @@
 # - Retrospective appends its action items to action_items; sprint-status surfaces open ones
 
 generated: 2026-07-02
-last_updated: 2026-08-08 (Story 5.3 → review, round 2 clos)
+last_updated: 2026-08-08 (Story 5.3 → done)
 
 project: RouteIn
 project_key: NOKEY
@@ -90,7 +90,7 @@ development_status:
   epic-5: in-progress
   5-1-navigation-temporelle-s-4: done            # Rounds 1+2 de revue traités (focus a11y, TaskListItem, useTodayISO) ; le fichier de story portait déjà `done`, seul le commit de clôture manquait sur cette branche
   5-2-affichage-du-depot-sur-la-vue-semaine: done        # clôturée le 2026-08-07, gap NFR2 assumé (décision Sylvain) — vérification tactile réelle toujours en attente, cf. action item NFR2 (découplé de cette story)
-  5-3-chore-assainissement-etats-ui: review     # 2 rounds de findings traités (round 1 : 4/5 ; round 2 : 4/5 + 1 constat de process), specs spec-5-3-corrections-findings-revue{,-2}.md
+  5-3-chore-assainissement-etats-ui: done       # clôturée le 2026-08-08. 2 rounds de findings traités (round 1 : 4/5 ; round 2 : 4/5 + 1 constat de process), specs spec-5-3-corrections-findings-revue{,-2}.md ; 3 constats différés
   5-4-assignation-journee-type-depuis-vue-semaine: ready-for-dev   # ex-6.2, déplacée le 2026-07-28
   5-5-accessibilite-visuelle: done           # ex-4.8, couvre NFR8 (contrastes, Dynamic Type). Findings de revue appliqués (spec-5-5-corrections-findings-revue.md) ; reste la confirmation visuelle du battement stagnant par le PO
   5-6-validation-multi-navigateurs: backlog     # ex-4.9, couvre NFR2 (compatibilité navigateurs/écrans)

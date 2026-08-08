@@ -2,13 +2,13 @@
 story_id: "5.3"
 story_key: "5-3-chore-assainissement-etats-ui"
 epic_num: "5"
-status: "in-progress"
+status: "done"
 baseline_commit: "8725404e64fea837f5022cd9cb788b0b9422fce1"
 ---
 
 # Story 5.3: Chore — Assainissement des états de soumission et erreurs UI
 
-**Status:** in-progress
+**Status:** done
 **Epic:** 5 - Refonte de la Planification (Issues #4 & #5)
 **Story ID:** 5.3
 

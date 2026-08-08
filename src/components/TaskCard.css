@@ -227,7 +227,14 @@
   cursor: pointer;
 }
 
-.task-card__unassign-button:disabled {
+/* Ces contrôles portent `aria-disabled` et non `disabled` (cf. TaskCard.jsx) :
+   ils restent focusables, mais on perd du même coup l'estompage natif du
+   navigateur. Ces règles le remplacent — sans prétendre l'égaler, le rendu
+   natif d'un <select disabled> touchant aussi bordure et fond selon la
+   plateforme. Le sélecteur `:disabled` n'est volontairement pas repris : le
+   composant ne pose plus jamais l'attribut, la règle serait morte. */
+.task-card__unassign-button[aria-disabled='true'],
+.task-card__assign-select[aria-disabled='true'] {
   opacity: 0.6;
   cursor: not-allowed;
 }

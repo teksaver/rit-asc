@@ -2,7 +2,7 @@
 title: 'Story 5.3 — Application des findings de revue retenus'
 type: 'bugfix'
 created: '2026-08-07'
-status: 'done'
+status: 'in-progress'
 baseline_commit: '8725404e64fea837f5022cd9cb788b0b9422fce1'
 review_loop_iteration: 0
 context: ['{project-root}/_bmad-output/implementation-artifacts/5-3-chore-assainissement-etats-ui.md']
@@ -135,3 +135,14 @@ expect(spy).toHaveBeenCalledWith(expect.any(Function), BACKUP_RESTORE_RELOAD_DEL
 
 - Deux échecs concurrents au même libellé produisent bien deux nœuds distincts.
   [`WeekView.test.jsx:767`](../../src/components/WeekView.test.jsx#L767)
+
+### Review Findings
+
+- [ ] [Review][Patch] Perte du focus clavier à la fermeture de l'erreur — Le bouton de fermeture est détruit sans replacer le focus ailleurs, brisant la navigation clavier. [src/components/WeekView.jsx]
+- [ ] [Review][Patch] Perte du focus au clic sur le bouton Assign (disabled) — Désactiver la TaskCard pendant la soumission avec `disabled={isPending}` supprime l'élément actif de l'arbre d'accessibilité. Utiliser `aria-disabled` à la place. [src/components/TaskCard.jsx]
+- [ ] [Review][Patch] Fuite du mock de console.error — Les tests de WeekView et ConfigurationView mockent `console.error` mais oublient d'appeler `.mockRestore()`, silenciant les erreurs pour le reste de la suite. [src/components/WeekView.test.jsx]
+- [ ] [Review][Patch] Condition de course sur double-clic rapide — `if (pendingTaskIds.has(taskId))` ne protège pas contre un double clic synchrone avant le prochain rendu React. [src/components/WeekView.jsx]
+- [ ] [Review][Patch] Traitement de findings hors périmètre — Le diff modifie les fichiers de la Story 5.5 et le sprint-status, violant la contrainte stricte d'isolation de la spécification.
+- [x] [Review][Defer] Révocation d'URL Blob peu fiable — L'utilisation de `setTimeout(..., 0)` pour révoquer l'URL de l'export peut échouer sur des navigateurs lents. — deferred, pre-existing
+- [x] [Review][Defer] Dégradation de performance par renders non mémoïsés — Le clonage du Set `pendingTaskIds` provoque un re-render complet du dépôt à chaque assignation. — deferred, pre-existing
+- [x] [Review][Defer] Media query hover inadéquate — Utilisation de `@media (hover: hover)` au lieu de `any-hover`, ce qui casse les styles sur les appareils tactiles mixtes. — deferred, pre-existing

@@ -224,3 +224,22 @@ _Source : `_bmad-output/implementation-artifacts/spec-5-5-corrections-findings-r
 - source_spec: `_bmad-output/implementation-artifacts/spec-5-3-corrections-findings-revue.md`
   summary: La branche desktop de `WeekView` (`isDesktopDepot === true`) n'est exercée par aucun test.
   evidence: `matchMedia` n'est pas simulé dans `src/setupTests.js`, donc `useMediaQuery('(min-width: 720px)')` renvoie toujours `false`. Le panneau Dépôt latéral et `{isDesktopDepot && errorBanner}` ne sont jamais rendus dans toute la suite. Lacune de couverture antérieure, à rapprocher de la Story 5.6 (validation multi-navigateurs/écrans).
+
+## Deferred from: code review (2026-08-08)
+- Révocation d'URL Blob peu fiable (utilisation de setTimeout 0 pour la révocation)
+- Dégradation de performance par renders non mémoïsés dans WeekView
+- Media query hover inadéquate (@media hover: hover au lieu de any-hover)
+
+## Deferred from: code review (spec-5-3-corrections-findings-revue-2.md)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-3-corrections-findings-revue-2.md`
+  summary: Une écriture Dexie qui ne se règle jamais verrouille le `taskId` définitivement — la carte reste `aria-busy` et inerte sans issue.
+  evidence: `assignTask` ne purge `pendingTaskIdsRef` que dans son `finally` ; si la promesse ne se règle ni ne rejette (upgrade Dexie bloqué par un autre onglet, par exemple), le `finally` n'est jamais atteint. Le défaut préexiste au verrou par `taskId` (il était identique avec le booléen global). Traiter demanderait un `Promise.race` avec délai d'expiration, soit une décision de conception sur la sémantique d'échec, hors périmètre de ce round.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-3-corrections-findings-revue-2.md`
+  summary: Le refus d'action pendant une écriture est muet — un contrôle `aria-disabled` reste opérable et jette l'interaction sans rien annoncer.
+  evidence: Depuis la conversion, le `<select>` d'affectation et le bouton « Retirer » acceptent l'interaction puis l'ignorent ; le `<select>` affiche même brièvement l'option choisie avant que le `setTimeout` de `TaskCard` ne la rende au placeholder. `aria-busy` sur la carte explique l'inaction aux technologies d'assistance, mais rien ne le fait pour un utilisateur voyant. Un nœud `aria-live` de refus relève d'une décision UX (ton non punitif, palette Zen) qui dépasse ce round.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-3-corrections-findings-revue-2.md`
+  summary: La garde `if (disabled) return` du bouton « Retirer » de `TaskCard`, son `aria-disabled` et la règle CSS associée ne sont exercés par aucun test.
+  evidence: `WeekView` ne passe pas `onUnassign`, le bouton n'y est donc jamais rendu ; `TaskCard.test.jsx` ne couvre que les gestes ; `TodayView.test.jsx` teste « Retirer » mais jamais en état `isSubmitting`. Le chemin est correct par construction mais non couvert — à traiter avec la couverture de `TodayView`.

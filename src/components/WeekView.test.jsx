@@ -654,9 +654,9 @@ describe('WeekView', () => {
       })
 
       expect(taskACard).toHaveAttribute('aria-busy', 'true')
-      expect(within(taskACard).getByLabelText('Affecter à')).toBeDisabled()
+      expect(within(taskACard).getByLabelText('Affecter à')).toHaveAttribute('aria-disabled', 'true')
       expect(taskBCard).not.toHaveAttribute('aria-busy', 'true')
-      expect(within(taskBCard).getByLabelText('Affecter à')).not.toBeDisabled()
+      expect(within(taskBCard).getByLabelText('Affecter à')).not.toHaveAttribute('aria-disabled', 'true')
 
       resolveUpdate()
       await waitFor(() => expect(taskACard).not.toHaveAttribute('aria-busy', 'true'))
@@ -752,7 +752,7 @@ describe('WeekView', () => {
       // vérifiée plus bas passerait aussi si `busy`/`disabled` n'étaient pas
       // câblés du tout.
       expect(taskCard).toHaveAttribute('aria-busy', 'true')
-      expect(within(taskCard).getByLabelText('Affecter à')).toBeDisabled()
+      expect(within(taskCard).getByLabelText('Affecter à')).toHaveAttribute('aria-disabled', 'true')
 
       await act(async () => {
         rejectUpdate(new Error('boom'))
@@ -761,7 +761,7 @@ describe('WeekView', () => {
 
       expect(await within(dialog).findByRole('alert')).toHaveTextContent(/impossible d.affecter/i)
       expect(taskCard).not.toHaveAttribute('aria-busy', 'true')
-      expect(within(taskCard).getByLabelText('Affecter à')).not.toBeDisabled()
+      expect(within(taskCard).getByLabelText('Affecter à')).not.toHaveAttribute('aria-disabled', 'true')
     })
 
     it("remonte le nœud d'alerte quand deux affectations échouent avec le même message", async () => {
@@ -818,5 +818,103 @@ describe('WeekView', () => {
       // « même message » — un libellé différent expliquerait aussi le remontage.
       expect(within(dialog).getByRole('alert')).toHaveTextContent(firstText)
     })
+  })
+
+  describe('Gestion du focus et robustesse du verrou (Story 5.3, round 2)', () => {
+    async function openDepotWithFailedAssignment() {
+      const { plannedDayId, timeBlockId } = await seedPlannedDay({
+        date: '2026-07-06',
+        templateName: 'Lundi type',
+        block: { startTime: '09:00', endTime: '10:00' },
+      })
+      await seedInboxTask('Préparer le rapport')
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      vi.spyOn(db.tasks, 'update').mockRejectedValueOnce(new Error('boom'))
+
+      render(<WeekView />)
+      const dialog = document.querySelector('dialog')
+      fireEvent.click(screen.getByRole('button', { name: /ouvrir le dépôt/i }))
+
+      const taskCard = (await within(dialog).findByText('Préparer le rapport')).closest('.task-card')
+      fireEvent.change(within(taskCard).getByLabelText('Affecter à'), {
+        target: { value: `${plannedDayId}::${timeBlockId}` },
+      })
+      await within(dialog).findByRole('alert')
+      return dialog
+    }
+
+    it("replace le focus dans le tiroir quand le message d'erreur est effacé", async () => {
+      const dialog = await openDepotWithFailedAssignment()
+
+      const dismissButton = within(dialog).getByRole('button', {
+        name: /effacer le message d'erreur/i,
+      })
+      dismissButton.focus()
+      expect(document.activeElement).toBe(dismissButton)
+
+      fireEvent.click(dismissButton)
+
+      // Le bouton cliqué disparaît avec la bannière : sans cible de repli, le
+      // focus retomberait sur <body>. Le tiroir étant un <dialog> modal, la
+      // cible doit vivre dedans — et ce doit être le titre, non actionnable, et
+      // non « Fermer le Dépôt » : une Entrée réflexe après l'annonce fermerait
+      // tout le tiroir.
+      expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument()
+      expect(document.activeElement).toBe(
+        within(dialog).getByRole('heading', { name: 'Dépôt' }),
+      )
+      expect(document.activeElement).not.toBe(document.body)
+    })
+
+    it("ne déplace pas le focus si l'utilisateur travaillait hors de la bannière", async () => {
+      const dialog = await openDepotWithFailedAssignment()
+
+      // Safari et Firefox sous macOS ne focalisent pas un <button> au clic :
+      // l'utilisateur souris garde son focus clavier ailleurs. Le sauvetage ne
+      // doit alors surtout pas le lui arracher.
+      const select = within(dialog).getByLabelText('Affecter à')
+      select.focus()
+
+      fireEvent.click(within(dialog).getByRole('button', { name: /effacer le message d'erreur/i }))
+
+      expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument()
+      expect(document.activeElement).toBe(select)
+    })
+
+    it("conserve le focus sur le sélecteur d'affectation pendant l'écriture", async () => {
+      const { plannedDayId, timeBlockId } = await seedPlannedDay({
+        date: '2026-07-06',
+        templateName: 'Lundi type',
+        block: { startTime: '09:00', endTime: '10:00' },
+      })
+      await seedInboxTask('Préparer le rapport')
+      vi.spyOn(db.tasks, 'update').mockImplementationOnce(() => new Promise(() => {}))
+
+      render(<WeekView />)
+      const dialog = document.querySelector('dialog')
+      fireEvent.click(screen.getByRole('button', { name: /ouvrir le dépôt/i }))
+
+      const taskCard = (await within(dialog).findByText('Préparer le rapport')).closest('.task-card')
+      const select = within(taskCard).getByLabelText('Affecter à')
+      select.focus()
+      fireEvent.change(select, { target: { value: `${plannedDayId}::${timeBlockId}` } })
+
+      // Ce sont les DEUX premières assertions qui discriminent. L'assertion de
+      // focus, elle, ne prouve rien sous jsdom : celui-ci n'implémente pas la
+      // « focus fixup rule », un élément focalisé qui devient `disabled` y garde
+      // document.activeElement. Elle est conservée comme documentation de
+      // l'intention, pas comme garde-fou — la vraie garde est `not disabled`.
+      expect(select).toHaveAttribute('aria-disabled', 'true')
+      expect(select).not.toHaveAttribute('disabled')
+      expect(document.activeElement).toBe(select)
+      expect(taskCard).toHaveAttribute('aria-busy', 'true')
+    })
+
+    // Pas de test pour la garde `pendingTaskIdsRef`. Tentative faite et
+    // vérifiée en échec : deux `fireEvent.change` groupés dans un `act` unique
+    // passent aussi bien avec la garde sur l'état, parce que React vide les
+    // événements discrets de façon synchrone — le second handler ne voit donc
+    // jamais de fermeture périmée. Le ref reste requis (AD-7) mais aucun test
+    // écrit à ce niveau ne le discrimine.
   })
 })

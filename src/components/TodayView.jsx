@@ -216,6 +216,7 @@ export function TodayView() {
                           onDragOver={setHoveredBlockId}
                           onUnassign={unassignTask}
                           disabled={isSubmitting}
+                          busy={isSubmitting}
                         />
                       ))}
                     </ul>
@@ -256,6 +257,7 @@ export function TodayView() {
                               assignOptions={assignOptions}
                               onAssign={assignTask}
                               disabled={isSubmitting}
+                              busy={isSubmitting}
                             />
                           ))}
                         </ul>
@@ -283,6 +285,7 @@ export function TodayView() {
                     onDragOver={setHoveredBlockId}
                     onUnassign={unassignTask}
                     disabled={isSubmitting}
+                    busy={isSubmitting}
                   />
                 ))}
               </ul>
@@ -306,6 +309,7 @@ export function TodayView() {
                     assignOptions={assignOptions}
                     onAssign={assignTask}
                     disabled={isSubmitting}
+                    busy={isSubmitting}
                   />
                 ))}
               </ul>

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import {
   ConfigurationView,
@@ -13,6 +13,14 @@ describe('ConfigurationView', () => {
     await db.dayTemplates.clear()
     await db.timeBlocks.clear()
     await db.categories.clear()
+  })
+
+  // Sans ce filet, un `vi.spyOn` posé dans un test (console.error, db.*,
+  // setTimeout…) survit à tous les suivants du fichier. Portée limitée aux
+  // spies : ni le monkey-patching direct d'une propriété globale, ni
+  // `vi.useFakeTimers()` ne sont défaits ici.
+  afterEach(() => {
+    vi.restoreAllMocks()
   })
 
   it('creates a new day template and selects it', async () => {
@@ -548,7 +556,7 @@ describe('ConfigurationView', () => {
       const backupFile = new File([backupBlob], 'sauvegarde.json', { type: 'application/json' })
 
       let resolveImport
-      const importSpy = vi.spyOn(backupService, 'importDatabase').mockImplementationOnce(
+      vi.spyOn(backupService, 'importDatabase').mockImplementationOnce(
         () =>
           new Promise((resolve) => {
             resolveImport = resolve
@@ -565,32 +573,21 @@ describe('ConfigurationView', () => {
           delay === BACKUP_RESTORE_RELOAD_DELAY_MS ? 0 : realSetTimeout(fn, delay, ...rest),
         )
 
-      // try/finally impératif : ce fichier n'a pas d'`afterEach`, donc une
-      // assertion qui lève laisserait `globalThis.setTimeout` patché pour tous
-      // les tests suivants.
-      let hasScheduledReload
-      try {
-        const { container, unmount } = render(<ConfigurationView />)
-        const fileInput = container.querySelector('input[type="file"]')
-        fireEvent.change(fileInput, { target: { files: [backupFile] } })
-        fireEvent.click(await screen.findByRole('button', { name: 'Confirmer' }))
+      const { container, unmount } = render(<ConfigurationView />)
+      const fileInput = container.querySelector('input[type="file"]')
+      fireEvent.change(fileInput, { target: { files: [backupFile] } })
+      fireEvent.click(await screen.findByRole('button', { name: 'Confirmer' }))
 
-        unmount()
-        resolveImport()
-        await act(async () => {
-          await Promise.resolve()
-          await Promise.resolve()
-        })
+      unmount()
+      resolveImport()
+      await act(async () => {
+        await Promise.resolve()
+        await Promise.resolve()
+      })
 
-        hasScheduledReload = setTimeoutSpy.mock.calls.some(
-          ([, delay]) => delay === BACKUP_RESTORE_RELOAD_DELAY_MS,
-        )
-      } finally {
-        setTimeoutSpy.mockRestore()
-        importSpy.mockRestore()
-      }
-
-      expect(hasScheduledReload).toBe(true)
+      // La restauration des spies est assurée par l'`afterEach` du fichier,
+      // y compris si l'assertion ci-dessous lève.
+      expect(setTimeoutSpy.mock.calls.some(([, delay]) => delay === BACKUP_RESTORE_RELOAD_DELAY_MS)).toBe(true)
     })
   })
 })

@@ -80,6 +80,8 @@ export function WeekView() {
   const lastActiveElementRef = useRef(null)
   const previousBoundsRef = useRef({ isCurrentWeek, isMaxWeek })
   const depotDialogRef = useRef(null)
+  const depotHeadingRef = useRef(null)
+  const errorBannerRef = useRef(null)
 
   // Dépôt (Story 5.2) : affectation d'une tâche à un jour/plage de la semaine
   // affichée, par glisser-déposer ou via le sélecteur accessible de TaskCard.
@@ -87,6 +89,7 @@ export function WeekView() {
   // plus les autres cartes du Dépôt pendant que sa propre écriture Dexie est
   // en vol.
   const [pendingTaskIds, setPendingTaskIds] = useState(() => new Set())
+  const pendingTaskIdsRef = useRef(new Set())
   // L'erreur porte une identité (`key`) et non seulement son libellé : deux
   // affectations concurrentes peuvent maintenant échouer avec le même texte, et
   // React court-circuiterait le re-rendu — le nœud role="alert" ne serait pas
@@ -160,11 +163,36 @@ export function WeekView() {
     [inboxTasks],
   )
 
+  // Le nœud qui portait le focus disparaît avec la bannière : sans cible de
+  // repli, le focus retombe sur <body>. Deux précautions :
+  // - on ne déplace le focus QUE s'il vivait dans la bannière. Safari et Firefox
+  //   sous macOS ne focalisent pas un <button> au clic : sans ce test, un
+  //   utilisateur souris travaillant ailleurs se ferait arracher son focus.
+  // - la cible mobile est le titre du tiroir (non actionnable) et non le bouton
+  //   « Fermer le Dépôt » : après l'annonce, une Entrée réflexe sur un contrôle
+  //   destructif fermerait tout le tiroir. Le tiroir étant un <dialog> modal, la
+  //   cible doit de toute façon vivre dedans.
+  const rescueFocusFromBanner = () => {
+    if (!errorBannerRef.current?.contains(document.activeElement)) return
+    const fallback = isDesktopDepot ? headingRef.current : depotHeadingRef.current
+    // Focalisé avant le retrait du nœud : React ne déplace pas le focus en
+    // supprimant un élément qui ne l'a plus.
+    fallback?.focus()
+  }
+
   const assignTask = async (taskId, dropKey) => {
-    if (pendingTaskIds.has(taskId) || !dropKey) return
+    // La garde lit le ref, pas l'état : `pendingTaskIds` vient de la fermeture
+    // de rendu et reste périmé tant que React n'a pas re-rendu, donc deux
+    // invocations synchrones (double dépose, double changement) passeraient
+    // toutes deux. Le ref porte la vérité, l'état n'en est que le miroir.
+    if (pendingTaskIdsRef.current.has(taskId) || !dropKey) return
     const [plannedDayId, timeBlockId] = dropKey.split('::')
     if (!plannedDayId) return
-    setPendingTaskIds((previous) => new Set(previous).add(taskId))
+    pendingTaskIdsRef.current.add(taskId)
+    setPendingTaskIds(new Set(pendingTaskIdsRef.current))
+    // Ce `setError(null)` détruit la bannière au même titre que le bouton
+    // d'effacement : même sauvetage du focus.
+    rescueFocusFromBanner()
     setError(null)
     try {
       await db.tasks.update(taskId, { plannedDayId, timeBlockId: timeBlockId || null })
@@ -178,17 +206,15 @@ export function WeekView() {
         })
       }
     } finally {
-      if (isMountedRef.current) {
-        setPendingTaskIds((previous) => {
-          const next = new Set(previous)
-          next.delete(taskId)
-          return next
-        })
-      }
+      pendingTaskIdsRef.current.delete(taskId)
+      if (isMountedRef.current) setPendingTaskIds(new Set(pendingTaskIdsRef.current))
     }
   }
 
-  const clearError = () => setError(null)
+  const clearError = () => {
+    rescueFocusFromBanner()
+    setError(null)
+  }
 
   // showModal() lève InvalidStateError si le <dialog> est déjà ouvert (spec
   // native) : un double-clic rapide sur le bouton flottant sans cette garde
@@ -272,7 +298,7 @@ export function WeekView() {
   // ainsi jamais détruit et ne perd pas le focus clavier si une seconde erreur
   // survient pendant que l'utilisateur l'a sous le doigt.
   const errorBanner = error ? (
-    <div className="week-view__error">
+    <div className="week-view__error" ref={errorBannerRef}>
       <span key={error.key} role="alert">
         {error.text}
       </span>
@@ -477,7 +503,9 @@ export function WeekView() {
 
       <dialog ref={depotDialogRef} className="week-view__depot-dialog" aria-label="Dépôt">
         <div className="week-view__depot-dialog-header">
-          <h3 className="week-view__depot-heading">Dépôt</h3>
+          <h3 className="week-view__depot-heading" ref={depotHeadingRef} tabIndex={-1}>
+            Dépôt
+          </h3>
           <button
             type="button"
             className="week-view__depot-close"

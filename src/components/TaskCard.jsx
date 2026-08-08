@@ -117,7 +117,10 @@ export function TaskCard({
     setDragOffset({ x: 0, y: 0 })
     onDragOver?.(null)
     const blockId = resolveDropTarget(clientX, clientY)
-    if (blockId && onDrop) {
+    // `disabled` est revérifié ici et pas seulement au pointerdown : un geste
+    // entamé avant que le verrou ne s'engage aboutirait sinon à une affectation
+    // pendant l'écriture.
+    if (blockId && onDrop && !disabled) {
       onDrop(task.id, blockId)
     }
   }
@@ -312,9 +315,10 @@ export function TaskCard({
           <button
             type="button"
             className="task-card__unassign-button"
-            disabled={disabled}
+            aria-disabled={disabled ? 'true' : undefined}
             onClick={(event) => {
               event.stopPropagation()
+              if (disabled) return
               onUnassign(task.id)
             }}
           >
@@ -336,10 +340,15 @@ export function TaskCard({
             id={`task-card__assign-select-${task.id}`}
             className="task-card__assign-select"
             defaultValue=""
-            disabled={disabled}
+            // `aria-disabled` et non `disabled` : un contrôle réellement
+            // désactivé sort de l'arbre d'accessibilité, et le navigateur
+            // renvoie le focus au <body> — or c'est précisément ce contrôle que
+            // l'utilisateur vient d'actionner. Il reste donc focusable, et ce
+            // sont les handlers qui refusent l'action pendant l'écriture.
+            aria-disabled={disabled ? 'true' : undefined}
             onChange={(event) => {
               const blockId = event.target.value
-              if (blockId) onAssign?.(task.id, blockId)
+              if (!disabled && blockId) onAssign?.(task.id, blockId)
               // Repoussé après le tour courant pour laisser le lecteur d'écran
               // annoncer la sélection avant qu'elle ne revienne au placeholder.
               const selectEl = event.target

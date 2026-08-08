@@ -133,3 +133,7 @@ Résumé chiffré : survols 5.96 à 10.90, onglets 6.10 / 6.29, outlines de focu
   [`deferred-work.md:177`](../deferred-work.md#L177)
 - Deux erreurs de fond de la première rédaction, corrigées après revue adverse.
   [`5-5-accessibilite-visuelle.md:144`](../5-5-accessibilite-visuelle.md#L144)
+
+### Review Findings
+- [x] [Review][Defer] Confirmation visuelle du battement de l'icône stagnante requise par le PO. — deferred, pre-existing (Raison : on demandera au client de tester en live une fois déployé)
+- [x] [Review][Defer] Utilisation de color-mix() sans fallback pour les ombres [src/styles/theme.css] — deferred, pre-existing

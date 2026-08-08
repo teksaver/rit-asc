@@ -4,7 +4,7 @@ baseline_commit: 62a89f9898e9b5083f4fb6a3576cd30ba397ecae
 
 # Story 5.5: Accessibilité Visuelle (Contrastes & Dynamic Type)
 
-**Status:** in-progress
+**Status:** done
 **Epic:** 5 - Refonte de la Planification (Issues #4 & #5)
 **Story ID:** 5.5
 

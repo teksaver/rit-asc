@@ -115,7 +115,7 @@ describe('WeekView', () => {
     // La tâche provient d'une useLiveQuery distincte qui résout après le modèle :
     // on l'attend explicitement pour éviter toute course.
     expect(await screen.findByText('Rédiger le rapport')).toBeInTheDocument()
-    expect(screen.getByText('Télétravail')).toBeInTheDocument()
+    expect(screen.getByText('Télétravail', { selector: '.week-view__day-template' })).toBeInTheDocument()
     expect(screen.getByText(/10:00.*11:00/)).toBeInTheDocument()
     expect(screen.getByText('Deep Work')).toBeInTheDocument()
   })
@@ -126,8 +126,12 @@ describe('WeekView', () => {
 
     render(<WeekView />)
 
-    expect(await screen.findByText('DansLaSemaine')).toBeInTheDocument()
-    expect(screen.queryByText('SemaineSuivante')).not.toBeInTheDocument()
+    expect(
+      await screen.findByText('DansLaSemaine', { selector: '.week-view__day-template' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText('SemaineSuivante', { selector: '.week-view__day-template' }),
+    ).not.toBeInTheDocument()
   })
 
   it('déclenche l’impression système au clic sur « Exporter »', async () => {
@@ -218,7 +222,7 @@ describe('WeekView', () => {
       render(<WeekView />)
 
       const previousButton = await screen.findByRole('button', { name: /semaine précédente/i })
-      const nextButton = screen.getByRole('button', { name: /semaine suivante/i })
+      const nextButton = screen.getByRole('button', { name: 'Semaine suivante' })
       const todayButton = screen.getByRole('button', { name: /aujourd'hui/i })
 
       expect(previousButton).toBeDisabled()
@@ -231,7 +235,7 @@ describe('WeekView', () => {
       await screen.findByRole('heading', { name: 'Semaine du 06/07 au 12/07' })
       const countBefore = await db.plannedDays.count()
 
-      fireEvent.click(screen.getByRole('button', { name: /semaine suivante/i }))
+      fireEvent.click(screen.getByRole('button', { name: 'Semaine suivante' }))
 
       expect(
         await screen.findByRole('heading', { name: 'Semaine du 13/07 au 19/07' }),
@@ -245,7 +249,7 @@ describe('WeekView', () => {
     it('bloque la navigation au-delà de S+4', async () => {
       render(<WeekView />)
       await screen.findByRole('heading', { name: 'Semaine du 06/07 au 12/07' })
-      const nextButton = screen.getByRole('button', { name: /semaine suivante/i })
+      const nextButton = screen.getByRole('button', { name: 'Semaine suivante' })
 
       fireEvent.click(nextButton)
       fireEvent.click(nextButton)
@@ -273,7 +277,7 @@ describe('WeekView', () => {
     it('un clic sur « Aujourd\'hui » déjà désactivé n\'a aucun effet, y compris sur la navigation suivante', async () => {
       render(<WeekView />)
       const todayButton = await screen.findByRole('button', { name: /aujourd'hui/i })
-      const nextButton = screen.getByRole('button', { name: /semaine suivante/i })
+      const nextButton = screen.getByRole('button', { name: 'Semaine suivante' })
 
       // Sur la semaine courante, le bouton est désactivé : un clic direct (jsdom
       // ne bloque pas nativement les boutons disabled comme un vrai navigateur)
@@ -297,7 +301,7 @@ describe('WeekView', () => {
       render(<WeekView />)
       await screen.findByRole('heading', { name: 'Semaine du 06/07 au 12/07' })
 
-      fireEvent.click(screen.getByRole('button', { name: /semaine suivante/i }))
+      fireEvent.click(screen.getByRole('button', { name: 'Semaine suivante' }))
       await screen.findByRole('heading', { name: 'Semaine du 13/07 au 19/07' })
 
       fireEvent.click(screen.getByRole('button', { name: /aujourd'hui/i }))
@@ -315,7 +319,7 @@ describe('WeekView', () => {
       const exportButton = await screen.findByRole('button', { name: /exporter/i })
       await waitFor(() => expect(exportButton).not.toBeDisabled())
 
-      fireEvent.click(screen.getByRole('button', { name: /semaine suivante/i }))
+      fireEvent.click(screen.getByRole('button', { name: 'Semaine suivante' }))
       expect(
         await screen.findByRole('heading', { name: 'Semaine du 13/07 au 19/07' }),
       ).toBeInTheDocument()
@@ -330,7 +334,7 @@ describe('WeekView', () => {
       render(<WeekView />)
       await screen.findByRole('heading', { name: 'Semaine du 06/07 au 12/07' })
 
-      fireEvent.click(screen.getByRole('button', { name: /semaine suivante/i }))
+      fireEvent.click(screen.getByRole('button', { name: 'Semaine suivante' }))
       const todayButton = await screen.findByRole('button', { name: /aujourd'hui/i })
       todayButton.focus()
 
@@ -344,7 +348,7 @@ describe('WeekView', () => {
       render(<WeekView />)
       await screen.findByRole('heading', { name: 'Semaine du 06/07 au 12/07' })
 
-      fireEvent.click(screen.getByRole('button', { name: /semaine suivante/i }))
+      fireEvent.click(screen.getByRole('button', { name: 'Semaine suivante' }))
       const previousButton = await screen.findByRole('button', { name: /semaine précédente/i })
       previousButton.focus()
 
@@ -358,7 +362,7 @@ describe('WeekView', () => {
     it('déplace le focus sur l\'en-tête quand « Semaine suivante » atteint S+4', async () => {
       render(<WeekView />)
       await screen.findByRole('heading', { name: 'Semaine du 06/07 au 12/07' })
-      const nextButton = screen.getByRole('button', { name: /semaine suivante/i })
+      const nextButton = screen.getByRole('button', { name: 'Semaine suivante' })
       nextButton.focus()
 
       fireEvent.click(nextButton)
@@ -916,5 +920,271 @@ describe('WeekView', () => {
     // événements discrets de façon synchrone — le second handler ne voit donc
     // jamais de fermeture périmée. Le ref reste requis (AD-7) mais aucun test
     // écrit à ce niveau ne le discrimine.
+  })
+
+  describe('Assignation de Journée Type depuis la vue Semaine (Story 5.4)', () => {
+    function getAssignDialog() {
+      return document.querySelector('.week-view__assign-dialog')
+    }
+
+    it('affiche un sélecteur de journée type et un bouton Assigner pour chaque jour', async () => {
+      await db.dayTemplates.add({ id: crypto.randomUUID(), name: 'Télétravail' })
+
+      render(<WeekView />)
+
+      const mondayRow = (await screen.findByText('Lundi 06/07')).closest('li.week-view__day')
+      expect(within(mondayRow).getByLabelText('Journée type')).toBeInTheDocument()
+      expect(within(mondayRow).getByRole('button', { name: 'Assigner' })).toBeInTheDocument()
+    })
+
+    it('assigne une journée type à un jour sans planification existante', async () => {
+      const dayTemplateId = crypto.randomUUID()
+      await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+
+      render(<WeekView />)
+
+      const mondayRow = (await screen.findByText('Lundi 06/07')).closest('li.week-view__day')
+      fireEvent.change(within(mondayRow).getByLabelText('Journée type'), {
+        target: { value: dayTemplateId },
+      })
+      fireEvent.click(within(mondayRow).getByRole('button', { name: 'Assigner' }))
+
+      await waitFor(async () => {
+        const plannedDays = await db.plannedDays.toArray()
+        expect(plannedDays).toHaveLength(1)
+        expect(plannedDays[0]).toMatchObject({ date: '2026-07-06', dayTemplateId })
+      })
+      expect(await within(mondayRow).findByText('Télétravail', { selector: '.week-view__day-template' })).toBeInTheDocument()
+    })
+
+    it('permet d’assigner une journée type sur une semaine future atteinte via la navigation (Story 5.1)', async () => {
+      const dayTemplateId = crypto.randomUUID()
+      await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+
+      render(<WeekView />)
+      await screen.findByRole('heading', { name: 'Semaine du 06/07 au 12/07' })
+      fireEvent.click(screen.getByRole('button', { name: 'Semaine suivante' }))
+      await screen.findByRole('heading', { name: 'Semaine du 13/07 au 19/07' })
+
+      const mondayRow = (await screen.findByText('Lundi 13/07')).closest('li.week-view__day')
+      fireEvent.change(within(mondayRow).getByLabelText('Journée type'), {
+        target: { value: dayTemplateId },
+      })
+      fireEvent.click(within(mondayRow).getByRole('button', { name: 'Assigner' }))
+
+      await waitFor(async () => {
+        const plannedDays = await db.plannedDays.toArray()
+        expect(plannedDays).toHaveLength(1)
+        expect(plannedDays[0]).toMatchObject({ date: '2026-07-13', dayTemplateId })
+      })
+    })
+
+    it("affiche un message d'erreur si on clique sur Assigner sans avoir choisi de modèle", async () => {
+      await db.dayTemplates.add({ id: crypto.randomUUID(), name: 'Télétravail' })
+
+      render(<WeekView />)
+
+      const mondayRow = (await screen.findByText('Lundi 06/07')).closest('li.week-view__day')
+      fireEvent.click(within(mondayRow).getByRole('button', { name: 'Assigner' }))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(/choisissez une journée type/i)
+      expect(await db.plannedDays.count()).toBe(0)
+    })
+
+    it('demande confirmation avant d’écraser une journée déjà planifiée, puis applique le changement', async () => {
+      const teletravailId = crypto.randomUUID()
+      const weekendId = crypto.randomUUID()
+      await db.dayTemplates.add({ id: teletravailId, name: 'Télétravail' })
+      await db.dayTemplates.add({ id: weekendId, name: 'Week-end' })
+      await db.plannedDays.add({ id: crypto.randomUUID(), date: '2026-07-06', dayTemplateId: teletravailId })
+
+      render(<WeekView />)
+
+      const mondayRow = (await screen.findByText('Lundi 06/07')).closest('li.week-view__day')
+      await within(mondayRow).findByText('Télétravail', { selector: '.week-view__day-template' })
+      fireEvent.change(within(mondayRow).getByLabelText('Journée type'), { target: { value: weekendId } })
+      fireEvent.click(within(mondayRow).getByRole('button', { name: 'Assigner' }))
+
+      const dialog = getAssignDialog()
+      expect(within(dialog).getByRole('button', { name: 'Confirmer' })).toBeInTheDocument()
+
+      let plannedDays = await db.plannedDays.toArray()
+      expect(plannedDays[0].dayTemplateId).toBe(teletravailId)
+
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Confirmer' }))
+
+      await waitFor(async () => {
+        plannedDays = await db.plannedDays.toArray()
+        expect(plannedDays).toHaveLength(1)
+        expect(plannedDays[0].dayTemplateId).toBe(weekendId)
+      })
+    })
+
+    it('ignore une seconde tentative d’assignation pendant qu’une confirmation est en attente (anti mitraillette)', async () => {
+      const teletravailId = crypto.randomUUID()
+      const weekendId = crypto.randomUUID()
+      await db.dayTemplates.add({ id: teletravailId, name: 'Télétravail' })
+      await db.dayTemplates.add({ id: weekendId, name: 'Week-end' })
+      await db.plannedDays.add({ id: crypto.randomUUID(), date: '2026-07-06', dayTemplateId: teletravailId })
+      await db.plannedDays.add({ id: crypto.randomUUID(), date: '2026-07-07', dayTemplateId: teletravailId })
+
+      render(<WeekView />)
+
+      const mondayRow = (await screen.findByText('Lundi 06/07')).closest('li.week-view__day')
+      const tuesdayRow = (await screen.findByText('Mardi 07/07')).closest('li.week-view__day')
+      await within(mondayRow).findByText('Télétravail', { selector: '.week-view__day-template' })
+      await within(tuesdayRow).findByText('Télétravail', { selector: '.week-view__day-template' })
+
+      fireEvent.change(within(mondayRow).getByLabelText('Journée type'), { target: { value: weekendId } })
+      fireEvent.click(within(mondayRow).getByRole('button', { name: 'Assigner' }))
+      const dialog = getAssignDialog()
+      expect(within(dialog).getByRole('button', { name: 'Confirmer' })).toBeInTheDocument()
+
+      // Pendant que la confirmation du lundi est en attente, une tentative sur
+      // mardi doit être un no-op (verrou global, cf. AD-7).
+      fireEvent.change(within(tuesdayRow).getByLabelText('Journée type'), { target: { value: weekendId } })
+      fireEvent.click(within(tuesdayRow).getByRole('button', { name: 'Assigner' }))
+
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Confirmer' }))
+
+      await waitFor(async () => {
+        const plannedDays = await db.plannedDays.toArray()
+        const monday = plannedDays.find((p) => p.date === '2026-07-06')
+        const tuesday = plannedDays.find((p) => p.date === '2026-07-07')
+        expect(monday.dayTemplateId).toBe(weekendId)
+        expect(tuesday.dayTemplateId).toBe(teletravailId)
+      })
+    })
+
+    it('annule une confirmation sans modifier la journée existante et restitue le focus au bouton Assigner', async () => {
+      const teletravailId = crypto.randomUUID()
+      const weekendId = crypto.randomUUID()
+      await db.dayTemplates.add({ id: teletravailId, name: 'Télétravail' })
+      await db.dayTemplates.add({ id: weekendId, name: 'Week-end' })
+      await db.plannedDays.add({ id: crypto.randomUUID(), date: '2026-07-06', dayTemplateId: teletravailId })
+
+      render(<WeekView />)
+
+      const mondayRow = (await screen.findByText('Lundi 06/07')).closest('li.week-view__day')
+      await within(mondayRow).findByText('Télétravail', { selector: '.week-view__day-template' })
+      fireEvent.change(within(mondayRow).getByLabelText('Journée type'), { target: { value: weekendId } })
+      const assignButton = within(mondayRow).getByRole('button', { name: 'Assigner' })
+      fireEvent.click(assignButton)
+
+      const dialog = getAssignDialog()
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Annuler' }))
+
+      const plannedDays = await db.plannedDays.toArray()
+      expect(plannedDays).toHaveLength(1)
+      expect(plannedDays[0].dayTemplateId).toBe(teletravailId)
+      expect(document.activeElement).toBe(assignButton)
+    })
+
+    it("affiche aria-busy sur le bouton Assigner pendant l'écriture Dexie", async () => {
+      const dayTemplateId = crypto.randomUUID()
+      await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+      let resolvePut
+      vi.spyOn(db.plannedDays, 'put').mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolvePut = resolve
+          }),
+      )
+
+      render(<WeekView />)
+      const mondayRow = (await screen.findByText('Lundi 06/07')).closest('li.week-view__day')
+      fireEvent.change(within(mondayRow).getByLabelText('Journée type'), {
+        target: { value: dayTemplateId },
+      })
+      const assignButton = within(mondayRow).getByRole('button', { name: 'Assigner' })
+      fireEvent.click(assignButton)
+
+      expect(assignButton).toHaveAttribute('aria-busy', 'true')
+
+      resolvePut()
+      await waitFor(() => expect(assignButton).not.toHaveAttribute('aria-busy', 'true'))
+    })
+
+    it('duplique la semaine affichée sur la semaine suivante', async () => {
+      const dayTemplateId = crypto.randomUUID()
+      await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+      await db.plannedDays.add({ id: crypto.randomUUID(), date: '2026-07-06', dayTemplateId })
+      await db.plannedDays.add({ id: crypto.randomUUID(), date: '2026-07-08', dayTemplateId })
+
+      render(<WeekView />)
+      await screen.findByText('Lundi 06/07')
+      fireEvent.click(screen.getByRole('button', { name: 'Dupliquer sur la semaine suivante' }))
+
+      await waitFor(async () => {
+        const plannedDays = await db.plannedDays.toArray()
+        expect(plannedDays).toHaveLength(4)
+        const nextMonday = plannedDays.find((p) => p.date === '2026-07-13')
+        const nextWednesday = plannedDays.find((p) => p.date === '2026-07-15')
+        expect(nextMonday).toMatchObject({ dayTemplateId })
+        expect(nextWednesday).toMatchObject({ dayTemplateId })
+      })
+    })
+
+    it('affiche une erreur si on tente de dupliquer une semaine sans aucune journée planifiée', async () => {
+      render(<WeekView />)
+      const duplicateButton = await screen.findByRole('button', { name: 'Dupliquer sur la semaine suivante' })
+      await waitFor(() => expect(duplicateButton).not.toBeDisabled())
+
+      fireEvent.click(duplicateButton)
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        /aucune journée planifiée cette semaine à dupliquer/i,
+      )
+    })
+
+    it('demande confirmation avant de dupliquer par-dessus une semaine suivante déjà planifiée (mirroir exact)', async () => {
+      const dayTemplateId = crypto.randomUUID()
+      const otherId = crypto.randomUUID()
+      await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+      await db.dayTemplates.add({ id: otherId, name: 'Week-end' })
+      await db.plannedDays.add({ id: crypto.randomUUID(), date: '2026-07-06', dayTemplateId })
+      const existingNextMondayId = crypto.randomUUID()
+      await db.plannedDays.add({ id: existingNextMondayId, date: '2026-07-13', dayTemplateId: otherId })
+
+      render(<WeekView />)
+      await screen.findByText('Lundi 06/07')
+
+      fireEvent.click(screen.getByRole('button', { name: 'Dupliquer sur la semaine suivante' }))
+
+      const dialog = getAssignDialog()
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Confirmer' }))
+
+      await waitFor(async () => {
+        const nextMonday = await db.plannedDays.get(existingNextMondayId)
+        expect(nextMonday).toMatchObject({ dayTemplateId })
+      })
+    })
+
+    it("affiche aria-busy sur le bouton de duplication pendant l'écriture Dexie", async () => {
+      const dayTemplateId = crypto.randomUUID()
+      await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+      await db.plannedDays.add({ id: crypto.randomUUID(), date: '2026-07-06', dayTemplateId })
+      let resolvePut
+      vi.spyOn(db.plannedDays, 'put').mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolvePut = resolve
+          }),
+      )
+
+      render(<WeekView />)
+      await screen.findByText('Lundi 06/07')
+      const duplicateButton = screen.getByRole('button', { name: 'Dupliquer sur la semaine suivante' })
+      fireEvent.click(duplicateButton)
+
+      expect(duplicateButton).toHaveAttribute('aria-busy', 'true')
+      // `performDuplicate` passe par `db.transaction(...)`, qui n'atteint le
+      // `put` mocké qu'après quelques microtasks internes à Dexie : attendre
+      // que `resolvePut` soit posé plutôt que de l'appeler juste après le clic.
+      await waitFor(() => expect(resolvePut).toBeInstanceOf(Function))
+
+      resolvePut()
+      await waitFor(() => expect(duplicateButton).not.toHaveAttribute('aria-busy', 'true'))
+    })
   })
 })

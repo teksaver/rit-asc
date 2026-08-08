@@ -151,8 +151,8 @@ export function TodayView() {
       {!isLoading && !plannedDay && (
         <div className="today-view__empty">
           <p>Aucune journée n'est planifiée pour aujourd'hui. Prenez un instant pour organiser la vôtre.</p>
-          <a className="today-view__plan-link" href="#/planification">
-            Aller à la Planification
+          <a className="today-view__plan-link" href="#/semaine">
+            Aller à la Semaine
           </a>
         </div>
       )}
@@ -160,8 +160,8 @@ export function TodayView() {
       {!isLoading && plannedDay && dayTemplate === null && (
         <div className="today-view__empty">
           <p>Le modèle de journée associé n'existe plus. Choisissez-en un nouveau pour aujourd'hui.</p>
-          <a className="today-view__plan-link" href="#/planification">
-            Aller à la Planification
+          <a className="today-view__plan-link" href="#/semaine">
+            Aller à la Semaine
           </a>
         </div>
       )}

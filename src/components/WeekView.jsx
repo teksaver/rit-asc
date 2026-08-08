@@ -61,10 +61,6 @@ export function WeekView() {
 
   const isCurrentWeek = mondayISO === currentMondayISO
   const isMaxWeek = mondayISO === maxMondayISO
-  // La vue Planification n'assigne que sur la semaine courante, plus S+1 via son
-  // bouton de duplication : au-delà, y renvoyer l'utilisateur est une impasse.
-  // L'assignation directe depuis cette vue arrive avec la story 5.3.
-  const isPlannableFromPlanningView = isCurrentWeek || mondayISO === addDays(currentMondayISO, 7)
 
   // A11Y : un bouton désactivé perd le focus (rendu au <body>) dès que React
   // commite l'attribut `disabled`, avant même qu'un effet ne s'exécute. On capture
@@ -98,6 +94,21 @@ export function WeekView() {
   const errorSeqRef = useRef(0)
   const [hoveredDropKey, setHoveredDropKey] = useState(null)
   const isMountedRef = useIsMounted()
+
+  // Assignation de Journée Type et duplication de semaine (Story 5.4, reprend
+  // la logique de l'ex-PlanningView). Verrou volontairement global (pas scopé
+  // par date comme le Dépôt) : une seule mutation de structure de semaine à la
+  // fois, conformément à AD-7 et au `disabled={isBusy}` attendu par la story.
+  const [templateSelections, setTemplateSelections] = useState({})
+  const [isAssigning, setIsAssigning] = useState(false)
+  const [assigningDate, setAssigningDate] = useState(null)
+  const [isDuplicating, setIsDuplicating] = useState(false)
+  const [pendingPlanAction, setPendingPlanAction] = useState(null)
+  const [planError, setPlanError] = useState(null)
+  const planErrorSeqRef = useRef(0)
+  const assignDialogRef = useRef(null)
+  const assignTriggerRef = useRef(null)
+  const isPlanBusy = isAssigning || isDuplicating || pendingPlanAction !== null
 
   // Le clamp vit à l'intérieur du updater fonctionnel (relit `previous`, pas la
   // fermeture de rendu) : deux clics qui s'exécutent avant qu'un re-rendu ne
@@ -137,6 +148,18 @@ export function WeekView() {
   const plannedDays = useLiveQuery(
     () => db.plannedDays.where('date').between(mondayISO, sundayISO, true, true).toArray(),
     [mondayISO, sundayISO],
+  )
+  // Requête dédiée à la semaine N+1 : la grille affichée ne charge que la
+  // semaine courante (ligne ci-dessus), mais la duplication (Story 5.4) doit
+  // savoir si la semaine cible porte déjà des affectations, pour proposer une
+  // confirmation d'écrasement et réutiliser leur `id` (le champ `date` est
+  // unique en base — écrire avec un nouvel id sur une date déjà prise lèverait
+  // une ConstraintError).
+  const nextWeekMondayISO = addDays(mondayISO, 7)
+  const nextWeekSundayISO = addDays(sundayISO, 7)
+  const nextWeekPlannedDays = useLiveQuery(
+    () => db.plannedDays.where('date').between(nextWeekMondayISO, nextWeekSundayISO, true, true).toArray(),
+    [nextWeekMondayISO, nextWeekSundayISO],
   )
   const dayTemplates = useLiveQuery(() => db.dayTemplates.toArray(), [])
   const timeBlocks = useLiveQuery(() => db.timeBlocks.toArray(), [])
@@ -216,6 +239,126 @@ export function WeekView() {
     setError(null)
   }
 
+  const reportPlanError = (text) => {
+    if (!isMountedRef.current) return
+    planErrorSeqRef.current += 1
+    setPlanError({ text, key: planErrorSeqRef.current })
+  }
+
+  const upsertPlannedDay = (date, dayTemplateId, existingId) =>
+    db.plannedDays.put({ id: existingId ?? crypto.randomUUID(), date, dayTemplateId })
+
+  const openPlanConfirm = (action, triggerElement) => {
+    assignTriggerRef.current = triggerElement
+    setPendingPlanAction(action)
+    assignDialogRef.current?.showModal()
+  }
+
+  // Le contrôle déclencheur (bouton "Assigner" ou "Dupliquer") redevient
+  // `disabled` tant que `pendingPlanAction` n'est pas retombé à `null` : un
+  // `.focus()` synchrone ici tomberait sur un élément encore désactivé (le
+  // commit React n'a pas encore eu lieu). Le rapatriement du focus est donc
+  // délégué à l'effet ci-dessous, qui ne s'exécute qu'une fois le re-rendu
+  // commité — même stratégie que le rapatriement de focus de la navigation
+  // temporelle plus haut dans ce composant.
+  const closePlanConfirm = () => {
+    assignDialogRef.current?.close()
+    if (isMountedRef.current) setPendingPlanAction(null)
+  }
+
+  useEffect(() => {
+    if (pendingPlanAction === null && assignTriggerRef.current) {
+      assignTriggerRef.current.focus()
+      assignTriggerRef.current = null
+    }
+  }, [pendingPlanAction])
+
+  const performAssign = async (date, dayTemplateId, existingId) => {
+    setIsAssigning(true)
+    setAssigningDate(date)
+    setPlanError(null)
+    try {
+      await upsertPlannedDay(date, dayTemplateId, existingId)
+    } catch (err) {
+      console.error(err)
+      reportPlanError("Impossible d'assigner cette journée type.")
+    } finally {
+      if (isMountedRef.current) {
+        setIsAssigning(false)
+        setAssigningDate(null)
+      }
+    }
+  }
+
+  const assignTemplate = (date, triggerElement) => {
+    if (isPlanBusy) return
+    const dayTemplateId = templateSelections[date]
+    if (!dayTemplateId) {
+      reportPlanError('Choisissez une journée type avant de l’assigner.')
+      return
+    }
+
+    const existing = plannedDaysByDate[date]
+    if (existing) {
+      openPlanConfirm({ kind: 'assign', date, dayTemplateId, existingId: existing.id }, triggerElement)
+      return
+    }
+
+    performAssign(date, dayTemplateId)
+  }
+
+  const performDuplicate = async () => {
+    setIsDuplicating(true)
+    setPlanError(null)
+    try {
+      await db.transaction('rw', db.plannedDays, async () => {
+        for (const date of dates) {
+          const nextDate = addDays(date, 7)
+          const current = plannedDaysByDate[date]
+          const existingNext = nextWeekPlannedDaysByDate[nextDate]
+          if (current) {
+            await upsertPlannedDay(nextDate, current.dayTemplateId, existingNext?.id)
+          } else if (existingNext) {
+            await db.plannedDays.delete(existingNext.id)
+          }
+        }
+      })
+    } catch (err) {
+      console.error(err)
+      reportPlanError('Impossible de dupliquer la semaine.')
+    } finally {
+      if (isMountedRef.current) setIsDuplicating(false)
+    }
+  }
+
+  const duplicateWeek = (triggerElement) => {
+    if (isPlanBusy) return
+
+    const hasCurrentAssignment = dates.some((date) => plannedDaysByDate[date])
+    if (!hasCurrentAssignment) {
+      reportPlanError('Aucune journée planifiée cette semaine à dupliquer.')
+      return
+    }
+
+    const nextWeekHasExisting = dates.some((date) => nextWeekPlannedDaysByDate[addDays(date, 7)])
+    if (nextWeekHasExisting) {
+      openPlanConfirm({ kind: 'duplicate' }, triggerElement)
+      return
+    }
+
+    performDuplicate()
+  }
+
+  const confirmPendingPlanAction = async () => {
+    if (!pendingPlanAction) return
+    if (pendingPlanAction.kind === 'assign') {
+      await performAssign(pendingPlanAction.date, pendingPlanAction.dayTemplateId, pendingPlanAction.existingId)
+    } else if (pendingPlanAction.kind === 'duplicate') {
+      await performDuplicate()
+    }
+    closePlanConfirm()
+  }
+
   // showModal() lève InvalidStateError si le <dialog> est déjà ouvert (spec
   // native) : un double-clic rapide sur le bouton flottant sans cette garde
   // fait planter le gestionnaire de clic.
@@ -239,6 +382,7 @@ export function WeekView() {
 
   const isLoading =
     plannedDays === undefined ||
+    nextWeekPlannedDays === undefined ||
     dayTemplates === undefined ||
     timeBlocks === undefined ||
     categories === undefined ||
@@ -253,6 +397,10 @@ export function WeekView() {
     return acc
   }, {})
   const plannedDaysByDate = (plannedDays ?? []).reduce((acc, plannedDay) => {
+    acc[plannedDay.date] = plannedDay
+    return acc
+  }, {})
+  const nextWeekPlannedDaysByDate = (nextWeekPlannedDays ?? []).reduce((acc, plannedDay) => {
     acc[plannedDay.date] = plannedDay
     return acc
   }, {})
@@ -385,10 +533,25 @@ export function WeekView() {
           >
             Exporter
           </button>
+          <button
+            type="button"
+            className="week-view__duplicate"
+            disabled={isLoading || isPlanBusy}
+            aria-busy={isDuplicating}
+            onClick={(event) => duplicateWeek(event.currentTarget)}
+          >
+            Dupliquer sur la semaine suivante
+          </button>
         </div>
       </div>
 
       {isDesktopDepot && errorBanner}
+
+      {planError && (
+        <div className="week-view__plan-error" role="alert" key={planError.key}>
+          {planError.text}
+        </div>
+      )}
 
       {isLoading && (
         <p className="week-view__loading" aria-live="polite">
@@ -398,9 +561,7 @@ export function WeekView() {
 
       {!isLoading && !hasAnyPlannedDay && (
         <p className="week-view__empty" aria-live="polite">
-          {isPlannableFromPlanningView
-            ? "Aucune journée n'est planifiée cette semaine. Rendez-vous dans la Planification pour organiser vos journées."
-            : "Aucune journée n'est planifiée cette semaine."}
+          Aucune journée n'est planifiée cette semaine.
         </p>
       )}
 
@@ -485,6 +646,35 @@ export function WeekView() {
                       )}
                     </div>
                   )}
+
+                  <div className="week-view__day-assign">
+                    <label className="week-view__day-assign-field">
+                      Journée type
+                      <select
+                        value={templateSelections[date] ?? ''}
+                        disabled={isPlanBusy}
+                        onChange={(event) =>
+                          setTemplateSelections((current) => ({ ...current, [date]: event.target.value }))
+                        }
+                      >
+                        <option value="">Choisir…</option>
+                        {(dayTemplates ?? []).map((dayTemplate) => (
+                          <option key={dayTemplate.id} value={dayTemplate.id}>
+                            {dayTemplate.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <button
+                      type="button"
+                      className="week-view__day-assign-button"
+                      disabled={isPlanBusy}
+                      aria-busy={assigningDate === date}
+                      onClick={(event) => assignTemplate(date, event.currentTarget)}
+                    >
+                      Assigner
+                    </button>
+                  </div>
                 </li>
               )
             })}
@@ -517,6 +707,30 @@ export function WeekView() {
         </div>
         {!isDesktopDepot && errorBanner}
         {!isDesktopDepot && depotList}
+      </dialog>
+
+      <dialog
+        ref={assignDialogRef}
+        className="week-view__assign-dialog"
+        aria-label="Confirmation"
+        onCancel={closePlanConfirm}
+        onClick={(event) => {
+          if (event.target === assignDialogRef.current) closePlanConfirm()
+        }}
+      >
+        <p>
+          {pendingPlanAction?.kind === 'duplicate'
+            ? 'Des journées sont déjà planifiées la semaine prochaine. Voulez-vous les écraser ?'
+            : 'Une journée est déjà planifiée à cette date. Voulez-vous l’écraser ?'}
+        </p>
+        <div className="week-view__assign-dialog-actions">
+          <button type="button" onClick={closePlanConfirm}>
+            Annuler
+          </button>
+          <button type="button" className="week-view__assign-dialog-confirm" onClick={confirmPendingPlanAction}>
+            Confirmer
+          </button>
+        </div>
       </dialog>
     </div>
   )

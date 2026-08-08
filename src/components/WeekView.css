@@ -99,6 +99,38 @@
   outline-offset: 2px;
 }
 
+.week-view__duplicate {
+  border: none;
+  border-radius: var(--radius-full);
+  padding: 0 var(--spacing-lg);
+  min-height: 44px;
+  font-size: 0.875rem;
+  color: var(--color-text-primary);
+  background: var(--color-muted);
+  cursor: pointer;
+  transition: filter 0.2s ease;
+}
+
+.week-view__duplicate:hover:not(:disabled) {
+  filter: brightness(0.95);
+}
+
+.week-view__duplicate:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.week-view__duplicate:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.week-view__plan-error {
+  color: var(--color-text-primary);
+  font-size: 0.8125rem;
+  font-weight: var(--font-weight-medium);
+}
+
 .week-view__loading,
 .week-view__empty {
   margin: 0;
@@ -320,6 +352,109 @@
   box-shadow: inset 0 0 0 2px var(--color-accent);
 }
 
+/* Assignation de Journée Type par jour (Story 5.4). */
+.week-view__day-assign {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--spacing-sm);
+  margin-top: var(--spacing-sm);
+  padding-top: var(--spacing-sm);
+  border-top: 1px solid var(--color-muted);
+}
+
+.week-view__day-assign-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.75rem;
+  color: var(--color-text-secondary);
+}
+
+.week-view__day-assign-field select {
+  border: 1px solid var(--color-muted);
+  border-radius: var(--radius-md);
+  padding: var(--spacing-sm);
+  font-size: 0.8125rem;
+  font-family: inherit;
+  min-height: 44px;
+  color: var(--color-text-primary);
+}
+
+.week-view__day-assign-field select:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.week-view__day-assign-field select:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -1px;
+  border-color: var(--color-accent);
+}
+
+.week-view__day-assign-button {
+  border: none;
+  border-radius: var(--radius-md);
+  padding: 0 var(--spacing-md);
+  min-height: 44px;
+  font-size: 0.8125rem;
+  background: var(--color-accent);
+  color: var(--color-surface);
+  cursor: pointer;
+}
+
+.week-view__day-assign-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.week-view__day-assign-button:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* Modale de confirmation d'assignation / duplication (Story 5.4). */
+.week-view__assign-dialog {
+  border: none;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+  padding: var(--spacing-md);
+  max-width: 320px;
+  color: var(--color-text-primary);
+}
+
+.week-view__assign-dialog::backdrop {
+  background: var(--color-overlay);
+}
+
+.week-view__assign-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--spacing-sm);
+  margin-top: var(--spacing-md);
+}
+
+.week-view__assign-dialog-actions button {
+  border: none;
+  border-radius: var(--radius-md);
+  padding: 0 var(--spacing-md);
+  min-height: 44px;
+  font-size: 0.875rem;
+  background: var(--color-muted);
+  color: var(--color-text-primary);
+  cursor: pointer;
+}
+
+.week-view__assign-dialog-confirm {
+  background: var(--color-accent);
+  color: var(--color-surface);
+}
+
+.week-view__assign-dialog-actions button:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
 .week-view__depot-heading {
   margin: 0;
   font-size: 0.8125rem;
@@ -419,9 +554,12 @@
   .week-view__nav-button,
   .week-view__today-button,
   .week-view__export,
+  .week-view__duplicate,
+  .week-view__day-assign,
   .week-view__depot-panel,
   .week-view__depot-toggle,
-  .week-view__depot-dialog {
+  .week-view__depot-dialog,
+  .week-view__assign-dialog {
     display: none;
   }
 

@@ -627,4 +627,196 @@ describe('WeekView', () => {
       }
     })
   })
+
+  describe('Assainissement des états asynchrones (Story 5.3)', () => {
+    it("n'applique aria-busy et ne désactive que la tâche en cours d'affectation, pas les autres tâches du Dépôt", async () => {
+      const { plannedDayId, timeBlockId } = await seedPlannedDay({
+        date: '2026-07-06',
+        templateName: 'Lundi type',
+        block: { startTime: '09:00', endTime: '10:00' },
+      })
+      await seedInboxTask('Tâche A')
+      await seedInboxTask('Tâche B')
+      let resolveUpdate
+      vi.spyOn(db.tasks, 'update').mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveUpdate = resolve
+          }),
+      )
+
+      render(<WeekView />)
+
+      const taskACard = (await screen.findByText('Tâche A')).closest('.task-card')
+      const taskBCard = (await screen.findByText('Tâche B')).closest('.task-card')
+      fireEvent.change(within(taskACard).getByLabelText('Affecter à'), {
+        target: { value: `${plannedDayId}::${timeBlockId}` },
+      })
+
+      expect(taskACard).toHaveAttribute('aria-busy', 'true')
+      expect(within(taskACard).getByLabelText('Affecter à')).toBeDisabled()
+      expect(taskBCard).not.toHaveAttribute('aria-busy', 'true')
+      expect(within(taskBCard).getByLabelText('Affecter à')).not.toBeDisabled()
+
+      resolveUpdate()
+      await waitFor(() => expect(taskACard).not.toHaveAttribute('aria-busy', 'true'))
+    })
+
+    it("permet d'effacer le message d'erreur via un bouton dédié", async () => {
+      const { plannedDayId, timeBlockId } = await seedPlannedDay({
+        date: '2026-07-06',
+        templateName: 'Lundi type',
+        block: { startTime: '09:00', endTime: '10:00' },
+      })
+      await seedInboxTask('Préparer le rapport')
+      vi.spyOn(db.tasks, 'update').mockRejectedValueOnce(new Error('boom'))
+
+      render(<WeekView />)
+      const dialog = document.querySelector('dialog')
+      fireEvent.click(screen.getByRole('button', { name: /ouvrir le dépôt/i }))
+
+      const taskRow = (await within(dialog).findByText('Préparer le rapport')).closest('.task-card')
+      fireEvent.change(within(taskRow).getByLabelText('Affecter à'), {
+        target: { value: `${plannedDayId}::${timeBlockId}` },
+      })
+
+      const alert = await within(dialog).findByRole('alert')
+      expect(alert).toHaveTextContent(/impossible d.affecter/i)
+
+      fireEvent.click(within(dialog).getByRole('button', { name: /effacer le message d'erreur/i }))
+
+      expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument()
+    })
+
+    it("ne tente pas de mettre à jour le state après démontage pendant une affectation en cours", async () => {
+      const { plannedDayId, timeBlockId } = await seedPlannedDay({
+        date: '2026-07-06',
+        templateName: 'Lundi type',
+        block: { startTime: '09:00', endTime: '10:00' },
+      })
+      await seedInboxTask('Préparer le rapport')
+      let resolveUpdate
+      vi.spyOn(db.tasks, 'update').mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveUpdate = resolve
+          }),
+      )
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+      const { unmount } = render(<WeekView />)
+      const taskRow = (await screen.findByText('Préparer le rapport')).closest('.task-card')
+      fireEvent.change(within(taskRow).getByLabelText('Affecter à'), {
+        target: { value: `${plannedDayId}::${timeBlockId}` },
+      })
+
+      unmount()
+      resolveUpdate()
+      await act(async () => {
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+
+      const hasActWarning = consoleErrorSpy.mock.calls.some(([message]) =>
+        typeof message === 'string' && message.includes('not wrapped in act'),
+      )
+      expect(hasActWarning).toBe(false)
+    })
+
+    it("libère le verrou et réactive la carte quand l'affectation échoue", async () => {
+      const { plannedDayId, timeBlockId } = await seedPlannedDay({
+        date: '2026-07-06',
+        templateName: 'Lundi type',
+        block: { startTime: '09:00', endTime: '10:00' },
+      })
+      await seedInboxTask('Préparer le rapport')
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      let rejectUpdate
+      vi.spyOn(db.tasks, 'update').mockImplementationOnce(
+        () =>
+          new Promise((unusedResolve, reject) => {
+            rejectUpdate = reject
+          }),
+      )
+
+      render(<WeekView />)
+      const dialog = document.querySelector('dialog')
+      fireEvent.click(screen.getByRole('button', { name: /ouvrir le dépôt/i }))
+
+      const taskCard = (await within(dialog).findByText('Préparer le rapport')).closest('.task-card')
+      fireEvent.change(within(taskCard).getByLabelText('Affecter à'), {
+        target: { value: `${plannedDayId}::${timeBlockId}` },
+      })
+
+      // Le verrou doit d'abord être posé : sans cette assertion, la libération
+      // vérifiée plus bas passerait aussi si `busy`/`disabled` n'étaient pas
+      // câblés du tout.
+      expect(taskCard).toHaveAttribute('aria-busy', 'true')
+      expect(within(taskCard).getByLabelText('Affecter à')).toBeDisabled()
+
+      await act(async () => {
+        rejectUpdate(new Error('boom'))
+        await Promise.resolve()
+      })
+
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(/impossible d.affecter/i)
+      expect(taskCard).not.toHaveAttribute('aria-busy', 'true')
+      expect(within(taskCard).getByLabelText('Affecter à')).not.toBeDisabled()
+    })
+
+    it("remonte le nœud d'alerte quand deux affectations échouent avec le même message", async () => {
+      const { plannedDayId, timeBlockId } = await seedPlannedDay({
+        date: '2026-07-06',
+        templateName: 'Lundi type',
+        block: { startTime: '09:00', endTime: '10:00' },
+      })
+      await seedInboxTask('Tâche A')
+      await seedInboxTask('Tâche B')
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      let rejectA
+      let rejectB
+      vi.spyOn(db.tasks, 'update')
+        .mockImplementationOnce(
+          () =>
+            new Promise((unusedResolve, reject) => {
+              rejectA = reject
+            }),
+        )
+        .mockImplementationOnce(
+          () =>
+            new Promise((unusedResolve, reject) => {
+              rejectB = reject
+            }),
+        )
+
+      render(<WeekView />)
+      const dialog = document.querySelector('dialog')
+      fireEvent.click(screen.getByRole('button', { name: /ouvrir le dépôt/i }))
+
+      const cardA = (await within(dialog).findByText('Tâche A')).closest('.task-card')
+      const cardB = (await within(dialog).findByText('Tâche B')).closest('.task-card')
+      const dropValue = `${plannedDayId}::${timeBlockId}`
+      fireEvent.change(within(cardA).getByLabelText('Affecter à'), { target: { value: dropValue } })
+      fireEvent.change(within(cardB).getByLabelText('Affecter à'), { target: { value: dropValue } })
+
+      await act(async () => {
+        rejectA(new Error('boom'))
+        await Promise.resolve()
+      })
+      const firstAlert = await within(dialog).findByRole('alert')
+      const firstText = firstAlert.textContent
+
+      // Le second échec porte exactement le même libellé : sans identité propre
+      // sur l'erreur, React réutiliserait le nœud et rien ne serait réannoncé.
+      await act(async () => {
+        rejectB(new Error('boom'))
+        await Promise.resolve()
+      })
+
+      await waitFor(() => expect(within(dialog).getByRole('alert')).not.toBe(firstAlert))
+      // Sans cette égalité, le test ne prouverait pas qu'il exerce bien le cas
+      // « même message » — un libellé différent expliquerait aussi le remontage.
+      expect(within(dialog).getByRole('alert')).toHaveTextContent(firstText)
+    })
+  })
 })

@@ -202,3 +202,25 @@ _Source : `_bmad-output/implementation-artifacts/spec-5-5-corrections-findings-r
 - **Les couleurs de catégorie ne forment pas un ensemble fermé à l'exécution** [`src/services/backupService.js:39`] — `db.import(blob, { overwriteValues: true })` écrit les catégories restaurées **sans validation ni assainissement de la couleur**. L'audit « les 7 pastels sont tous conformes (9.84–12.94:1) » ne vaut donc que pour les catégories issues de `PASTEL_PALETTE` et de l'onboarding. `backupService.test.js:72` exerce déjà une restauration portant `color: '#FCA5A5'` — un **rouge**, qui viole en prime la contrainte « palette Zen, pas de rouge d'alerte ». Une sauvegarde éditée à la main ou produite avant une correction de palette peut faire tomber le texte `#1F2937` sous 4.5:1.
 - **Deux ombres de `theme.css` recopient encore les canaux d'une variable au lieu d'en dériver** : `--shadow-card` (`rgba(31,41,55,0.1)` = `--color-text-primary`) et `--color-overlay` (`rgba(31,41,55,0.4)`). Les deux ombres ajoutées par le round de correctifs utilisent désormais `color-mix(in srgb, var(--…) N%, transparent)`, qui rend la dérivation réelle ; convertir ces deux-là toucherait des valeurs existantes de `theme.css` (décision produit) et élargit la surface `color-mix` à valider par la Story 5.6.
 - **Aucun garde-fou automatisé sur les régressions CSS.** Les deux critères présentés comme « vérifiables mécaniquement » (aucune référence `var()` orpheline, aucun littéral de couleur hors `theme.css`) ont été contrôlés par des scripts ad hoc jamais commités : `package.json` n'expose que `dev`, `dev:lan`, `build`, `lint`, `preview`, `test`. Or `vitest`, `oxlint` et `vite build` sont tous structurellement incapables de détecter une déclaration CSS silencieusement ignorée — c'était précisément la nature du bug `--font-medium`. Un script Node sans dépendance (~30 lignes) branché sur `npm run` fermerait la classe entière.
+
+## Deferred from: code review (spec-5-5-corrections-findings-revue.md)
+- Utilisation de color-mix() sans fallback pour les ombres — deferred, pre-existing
+- Confirmation visuelle du battement de l'icône stagnante requise par le PO — Raison : on demandera au client de tester en live une fois déployé
+
+## Deferred from: code review (spec-5-3-corrections-findings-revue.md)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-3-corrections-findings-revue.md`
+  summary: L'état d'erreur de `WeekView` reste global alors que le verrou est désormais scopé par `taskId` — une affectation qui réussit efface silencieusement l'erreur d'une autre tâche encore non affectée.
+  evidence: `assignTask` fait `setError(null)` en entrée. Scénario : A échoue → bannière ; l'utilisateur lance B → bannière effacée ; B réussit → l'échec de A est perdu et sa tâche reste au Dépôt sans que rien ne le signale. Asymétrie introduite par le passage au verrou par tâche (Story 5.3) ; la corriger suppose une erreur par tâche (ou porteuse du `taskId`), soit un changement de modèle hors du périmètre approuvé de cette spec.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-3-corrections-findings-revue.md`
+  summary: Sur mobile, la bannière d'erreur n'est rendue qu'à l'intérieur du `<dialog>` du Dépôt — tiroir fermé, l'erreur est invisible et jamais annoncée.
+  evidence: `WeekView.jsx` rend `{!isDesktopDepot && errorBanner}` uniquement dans le `<dialog>` (contrainte du top layer, Story 5.2). Si l'utilisateur ferme le tiroir avant que l'écriture Dexie n'échoue, le `role="alert"` naît dans un sous-arbre non affiché. Dans ce cas le remontage du nœud apporté par cette spec est sans effet. Antérieur à cette spec (design 5.2/5.3), non couvert par les tests.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-3-corrections-findings-revue.md`
+  summary: Un `importDatabase` qui échoue en cours de route laisse l'application sur une base partiellement remplacée, sans rechargement.
+  evidence: La branche `catch` de `confirmRestore` affiche l'erreur et libère le verrou, mais ne planifie aucun rechargement. Le raisonnement qui justifie le rechargement sur le chemin de succès (« la base sur disque a bougé ») vaut tout autant ici si l'import a déjà écrit avant d'échouer. Antérieur à cette spec ; toucher à la sémantique du rechargement est explicitement en *Ask First*.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-5-3-corrections-findings-revue.md`
+  summary: La branche desktop de `WeekView` (`isDesktopDepot === true`) n'est exercée par aucun test.
+  evidence: `matchMedia` n'est pas simulé dans `src/setupTests.js`, donc `useMediaQuery('(min-width: 720px)')` renvoie toujours `false`. Le panneau Dépôt latéral et `{isDesktopDepot && errorBanner}` ne sont jamais rendus dans toute la suite. Lacune de couverture antérieure, à rapprocher de la Story 5.6 (validation multi-navigateurs/écrans).

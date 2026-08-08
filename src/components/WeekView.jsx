@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { ChevronLeft, ChevronRight, X } from 'lucide-react'
 import { db, UNASSIGNED_PLANNED_DAY_ID } from '../db'
+import { useIsMounted } from '../hooks/useIsMounted'
 import { useMediaQuery } from '../hooks/useMediaQuery'
 import { useTodayISO } from '../hooks/useTodayISO'
 import { addDays, getWeekRange, parseISODate } from '../services/weekRange'
@@ -82,9 +83,18 @@ export function WeekView() {
 
   // Dépôt (Story 5.2) : affectation d'une tâche à un jour/plage de la semaine
   // affichée, par glisser-déposer ou via le sélecteur accessible de TaskCard.
-  const [isSubmitting, setIsSubmitting] = useState(false)
-  const [errorMsg, setErrorMsg] = useState('')
+  // Le verrou est scopé par taskId (Story 5.3) : affecter une tâche ne bloque
+  // plus les autres cartes du Dépôt pendant que sa propre écriture Dexie est
+  // en vol.
+  const [pendingTaskIds, setPendingTaskIds] = useState(() => new Set())
+  // L'erreur porte une identité (`key`) et non seulement son libellé : deux
+  // affectations concurrentes peuvent maintenant échouer avec le même texte, et
+  // React court-circuiterait le re-rendu — le nœud role="alert" ne serait pas
+  // remonté, donc pas réannoncé aux lecteurs d'écran.
+  const [error, setError] = useState(null)
+  const errorSeqRef = useRef(0)
   const [hoveredDropKey, setHoveredDropKey] = useState(null)
+  const isMountedRef = useIsMounted()
 
   // Le clamp vit à l'intérieur du updater fonctionnel (relit `previous`, pas la
   // fermeture de rendu) : deux clics qui s'exécutent avant qu'un re-rendu ne
@@ -151,20 +161,34 @@ export function WeekView() {
   )
 
   const assignTask = async (taskId, dropKey) => {
-    if (isSubmitting || !dropKey) return
+    if (pendingTaskIds.has(taskId) || !dropKey) return
     const [plannedDayId, timeBlockId] = dropKey.split('::')
     if (!plannedDayId) return
-    setIsSubmitting(true)
-    setErrorMsg('')
+    setPendingTaskIds((previous) => new Set(previous).add(taskId))
+    setError(null)
     try {
       await db.tasks.update(taskId, { plannedDayId, timeBlockId: timeBlockId || null })
     } catch (err) {
       console.error(err)
-      setErrorMsg("Impossible d'affecter cette tâche pour le moment.")
+      if (isMountedRef.current) {
+        errorSeqRef.current += 1
+        setError({
+          text: "Impossible d'affecter cette tâche pour le moment.",
+          key: errorSeqRef.current,
+        })
+      }
     } finally {
-      setIsSubmitting(false)
+      if (isMountedRef.current) {
+        setPendingTaskIds((previous) => {
+          const next = new Set(previous)
+          next.delete(taskId)
+          return next
+        })
+      }
     }
   }
+
+  const clearError = () => setError(null)
 
   // showModal() lève InvalidStateError si le <dialog> est déjà ouvert (spec
   // native) : un double-clic rapide sur le bouton flottant sans cette garde
@@ -241,9 +265,25 @@ export function WeekView() {
   // tiroir quand il est actif, sinon elle reste invisible derrière le fond
   // occultant. Une seule instance à la fois (miroir du ternaire de depotList
   // ci-dessous) pour ne pas annoncer l'alerte deux fois aux lecteurs d'écran.
-  const errorBanner = errorMsg ? (
-    <div className="week-view__error" role="alert">
-      {errorMsg}
+  // La `key` force le remontage du nœud à chaque nouvelle erreur, y compris
+  // quand le libellé est identique au précédent : c'est l'insertion du nœud
+  // role="alert" qui déclenche l'annonce vocale. Elle est portée par le seul
+  // nœud de texte, pas par la bannière entière : le bouton d'effacement n'est
+  // ainsi jamais détruit et ne perd pas le focus clavier si une seconde erreur
+  // survient pendant que l'utilisateur l'a sous le doigt.
+  const errorBanner = error ? (
+    <div className="week-view__error">
+      <span key={error.key} role="alert">
+        {error.text}
+      </span>
+      <button
+        type="button"
+        className="week-view__error-dismiss"
+        aria-label="Effacer le message d'erreur"
+        onClick={clearError}
+      >
+        <X size={16} aria-hidden="true" />
+      </button>
     </div>
   ) : null
 
@@ -252,19 +292,23 @@ export function WeekView() {
       <p className="week-view__no-task">Aucune tâche à affecter pour le moment.</p>
     ) : (
       <ul className="week-view__depot-list">
-        {sortedInboxTasks.map((task) => (
-          <TaskCard
-            key={task.id}
-            task={task}
-            categoriesMap={categoriesById}
-            draggable={hasAnyPlannedDay}
-            onDrop={assignTask}
-            onDragOver={setHoveredDropKey}
-            assignOptions={assignOptions}
-            onAssign={assignTask}
-            disabled={isSubmitting}
-          />
-        ))}
+        {sortedInboxTasks.map((task) => {
+          const isPending = pendingTaskIds.has(task.id)
+          return (
+            <TaskCard
+              key={task.id}
+              task={task}
+              categoriesMap={categoriesById}
+              draggable={hasAnyPlannedDay}
+              onDrop={assignTask}
+              onDragOver={setHoveredDropKey}
+              assignOptions={assignOptions}
+              onAssign={assignTask}
+              disabled={isPending}
+              busy={isPending}
+            />
+          )
+        })}
       </ul>
     )
 

@@ -37,6 +37,7 @@ export function TaskCard({
   assignOptions,
   onAssign,
   disabled = false,
+  busy = false,
 }) {
   const [isEnrichmentOpen, setIsEnrichmentOpen] = useState(false)
   const [isDragging, setIsDragging] = useState(false)
@@ -223,6 +224,7 @@ export function TaskCard({
             ? { transform: `translateX(${swipeOffset}px)` }
             : undefined
       }
+      aria-busy={busy ? 'true' : undefined}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}

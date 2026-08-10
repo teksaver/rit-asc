@@ -45,7 +45,7 @@
 # - Retrospective appends its action items to action_items; sprint-status surfaces open ones
 
 generated: 2026-07-02
-last_updated: 2026-08-08 (Story 5.6 → done, Epic 5 → done)
+last_updated: 2026-08-10 (action item Epic 5 « Jour entier » ajouté — aucun changement de statut)
 
 project: RouteIn
 project_key: NOKEY
@@ -136,6 +136,11 @@ action_items:
     owner: "Sylvain"
     status: open
     note: "Découvert le 2026-08-08 en vérification manuelle mobile réelle (Story 5.6, runbook-verification-navigateur-mobile.md) : `unassignTask` (TodayView.jsx) remet `plannedDayId` à UNASSIGNED_PLANNED_DAY_ID sans toucher `status` ; si la tâche était déjà `completed`, elle ne matche plus ni la requête du Dépôt (exige status='inbox') ni celle du jour (exige le plannedDayId d'origine) — invisible partout, mais pas perdue en base (Dexie garde la ligne). Décision produit à trancher (dé-cocher automatiquement au retrait ? vue « Terminées » dédiée ?), hors périmètre NFR2 de la Story 5.6."
+  - epic: 5
+    action: "Trancher le sort d'une tâche affectée à un jour sans plage horaire (« Jour entier ») : rendre la grille de la Vue Semaine interactive, ou retirer les deux entrées au niveau jour"
+    owner: "Sylvain"
+    status: open
+    note: "Découvert le 2026-08-10 en checkpoint review de la PR #9. Deux entrées livrées par la Story 5.2 produisent un `timeBlockId: null` délibéré : l'option « Jour entier » du sélecteur accessible (WeekView.jsx:518) et la dépose sur le `<li>` du jour, qui porte lui-même `data-time-block` (WeekView.jsx:675). La tâche s'affiche ensuite sous « Tâches sans plage horaire » mais reste inerte — `TaskListItem` est un `<li>{title}</li>` et `WeekView` ne passe `onUnassign` à aucun `TaskCard` ; depuis `TodayView`, et seulement le jour même, ni bouton « Retirer », ni swipe, ni sélecteur : seul le glisser-déposer vers une plage l'en sort. Distinct de l'action item Epic 3 sur les orphelins `plannedDayId`, qui porte sur des références mortes — ici la référence est valide et le null intentionnel, une passe de réparation des FK ne verrait rien à corriger. Constat détaillé dans deferred-work.md (section 2026-08-10) ; AC d'accessibilité du retrait ajoutée à la Story 6.1 dans epics.md le même jour. Le correctif large (grille interactive) fermerait aussi le cas d'une tâche posée sur un jour futur, récupérable seulement ce jour-là."
 
 # Constats du rapport de readiness 2026-07-28, restés 10 jours sans véhicule d'implémentation
 # jusqu'au resync du 2026-08-07 :

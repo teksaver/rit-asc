@@ -260,6 +260,157 @@ describe('TaskCard', () => {
       expect(card.className).not.toContain('task-card--swiping')
     })
 
+    describe('détection glisser-déposer vs balayage lent (Story 5.6)', () => {
+      beforeEach(() => {
+        vi.useFakeTimers({ shouldAdvanceTime: true })
+      })
+
+      afterEach(() => {
+        vi.useRealTimers()
+      })
+
+      it("n'accapare pas en glisser-déposer un balayage horizontal déjà engagé quand le minuteur de pression longue se déclenche", async () => {
+        const task = await addTask({ plannedDayId: 'day-1', timeBlockId: 'block-1' })
+        const { container } = render(<TaskCard task={task} draggable onUnassign={() => {}} />)
+        const card = container.querySelector('.task-card')
+
+        fireEvent.pointerDown(card, { clientX: 0, clientY: 0, pointerId: 1, isPrimary: true })
+        // Mouvement lent, sous le seuil de décision (SWIPE_DECIDE_THRESHOLD =
+        // 10px) : aucun mode n'est encore tranché quand le minuteur de
+        // pression longue (350ms) se déclenche à son tour.
+        fireEvent.pointerMove(card, { clientX: 6, clientY: 0, pointerId: 1, isPrimary: true })
+        await vi.advanceTimersByTimeAsync(400)
+        // Le balayage se poursuit ensuite au-delà du seuil d'ouverture — sans
+        // le correctif, le minuteur a déjà basculé la carte en glisser-déposer
+        // et ce mouvement n'ouvre plus rien.
+        fireEvent.pointerMove(card, { clientX: 90, clientY: 0, pointerId: 1, isPrimary: true })
+        // Assertion AVANT le relâchement : après un pointerUp, `endDrag` remet
+        // toujours isDragging à false, donc l'absence de la classe y serait
+        // vraie quel que soit le mode retenu — l'assertion ne prouverait rien.
+        expect(card.className).not.toContain('task-card--dragging')
+
+        fireEvent.pointerUp(card, { clientX: 90, clientY: 0, pointerId: 1, isPrimary: true })
+        expect(screen.getByText('Priorité')).toBeInTheDocument()
+      })
+
+      it("n'accapare pas non plus un balayage qui repasse près de son point de départ au moment du tir", async () => {
+        const task = await addTask({ plannedDayId: 'day-1', timeBlockId: 'block-1' })
+        const { container } = render(<TaskCard task={task} draggable onUnassign={() => {}} />)
+        const card = container.querySelector('.task-card')
+
+        fireEvent.pointerDown(card, { clientX: 0, clientY: 0, pointerId: 1, isPrimary: true })
+        // Le doigt part à droite (8px, sous le seuil de décision de 10px) puis
+        // « roule » en arrière jusqu'à 1px. Mesurer la position au tir du
+        // minuteur le ferait passer pour immobile ; c'est l'excursion maximale
+        // qui trahit le balayage en cours.
+        fireEvent.pointerMove(card, { clientX: 8, clientY: 0, pointerId: 1, isPrimary: true })
+        fireEvent.pointerMove(card, { clientX: 1, clientY: 0, pointerId: 1, isPrimary: true })
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(400)
+        })
+        expect(card.className).not.toContain('task-card--dragging')
+
+        fireEvent.pointerMove(card, { clientX: 90, clientY: 0, pointerId: 1, isPrimary: true })
+        fireEvent.pointerUp(card, { clientX: 90, clientY: 0, pointerId: 1, isPrimary: true })
+        expect(screen.getByText('Priorité')).toBeInTheDocument()
+      })
+
+      it('redevient décollable si le doigt s’immobilise après avoir dérivé', async () => {
+        const task = await addTask({ plannedDayId: 'day-1', timeBlockId: 'block-1' })
+        const { container } = render(<TaskCard task={task} draggable onUnassign={() => {}} />)
+        const card = container.querySelector('.task-card')
+
+        fireEvent.pointerDown(card, { clientX: 0, clientY: 0, pointerId: 1, isPrimary: true })
+        // Hésitation de 6px au tout début : le minuteur refuse de décoller la
+        // carte, mais doit rouvrir une fenêtre au lieu d'abandonner le geste.
+        fireEvent.pointerMove(card, { clientX: 6, clientY: 0, pointerId: 1, isPrimary: true })
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(400)
+        })
+        expect(card.className).not.toContain('task-card--dragging')
+
+        // Le doigt reste ensuite immobile : la pression longue doit finir par
+        // aboutir. Sans ré-armement, la carte restait définitivement inerte.
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(400)
+        })
+        expect(card.className).toContain('task-card--dragging')
+      })
+
+      it('décolle quand même la carte si le pouce n’a fait que trembler pendant la pression longue', async () => {
+        const task = await addTask({ plannedDayId: 'day-1', timeBlockId: 'block-1' })
+        const { container } = render(<TaskCard task={task} draggable onUnassign={() => {}} />)
+        const card = container.querySelector('.task-card')
+
+        fireEvent.pointerDown(card, { clientX: 0, clientY: 0, pointerId: 1, isPrimary: true })
+        // Dérive de 2px à l'horizontale et 0px à la verticale : un pouce posé
+        // ne reste jamais parfaitement immobile. Sans zone morte, ce seul pixel
+        // de tremblement rendait la pression longue inopérante (deltaX > deltaY).
+        fireEvent.pointerMove(card, { clientX: 2, clientY: 0, pointerId: 1, isPrimary: true })
+        // `act` est nécessaire ici et pas dans le test voisin : celui-ci attend
+        // un changement d'état déclenché DEPUIS le minuteur (setIsDragging),
+        // qui doit être vidé avant l'assertion ; l'autre n'assert qu'une
+        // absence, vraie même sans vidage.
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(400)
+        })
+
+        expect(card.className).toContain('task-card--dragging')
+      })
+    })
+
+    describe('cohérence des seuils au relâchement (findings de revue 5.6)', () => {
+      it('agit sur un balayage déjà engagé même si le doigt dérive verticalement ensuite', async () => {
+        const task = await addTask({ plannedDayId: 'day-1', timeBlockId: 'block-1' })
+        const { container } = render(<TaskCard task={task} onUnassign={() => {}} />)
+        const card = container.querySelector('.task-card')
+
+        fireEvent.pointerDown(card, { clientX: 0, clientY: 0, pointerId: 1, isPrimary: true })
+        // Mode 'swipe' tranché ici (|deltaX| > 10, |deltaY| <= 24) : la carte
+        // suit le doigt, l'utilisateur voit son geste pris en compte.
+        fireEvent.pointerMove(card, { clientX: 40, clientY: 5, pointerId: 1, isPrimary: true })
+        expect(card.className).toContain('task-card--swiping')
+        // Dérive verticale au-delà de l'ancien seuil codé en dur (30) : le
+        // geste restait sans effet malgré son retour visuel.
+        fireEvent.pointerUp(card, { clientX: 90, clientY: 45, pointerId: 1, isPrimary: true })
+
+        expect(screen.getByText('Priorité')).toBeInTheDocument()
+      })
+
+      it("n'agit pas sur un geste trop vertical qui n'a jamais donné de retour visuel", async () => {
+        const task = await addTask({ plannedDayId: 'day-1', timeBlockId: 'block-1' })
+        const { container } = render(<TaskCard task={task} onUnassign={() => {}} />)
+        const card = container.querySelector('.task-card')
+
+        fireEvent.pointerDown(card, { clientX: 0, clientY: 0, pointerId: 1, isPrimary: true })
+        // |deltaY| = 26 : au-dessus de DRAG_VERTICAL_THRESHOLD, donc aucun mode
+        // 'swipe' n'est tranché et la carte ne bouge pas. L'ancien seuil de 30
+        // laissait pourtant l'action passer au relâchement.
+        fireEvent.pointerMove(card, { clientX: 40, clientY: 26, pointerId: 1, isPrimary: true })
+        expect(card.className).not.toContain('task-card--swiping')
+        fireEvent.pointerUp(card, { clientX: 90, clientY: 26, pointerId: 1, isPrimary: true })
+
+        expect(screen.queryByText('Priorité')).not.toBeInTheDocument()
+      })
+
+      it('ignore une désaffectation par balayage si le verrou d’écriture s’est engagé pendant le geste', async () => {
+        const task = await addTask({ plannedDayId: 'day-1', timeBlockId: 'block-1' })
+        const onUnassign = vi.fn()
+        const { container, rerender } = render(<TaskCard task={task} onUnassign={onUnassign} />)
+        const card = container.querySelector('.task-card')
+
+        // Geste entamé alors que la carte est encore active…
+        fireEvent.pointerDown(card, { clientX: 90, clientY: 0, pointerId: 1, isPrimary: true })
+        fireEvent.pointerMove(card, { clientX: 40, clientY: 0, pointerId: 1, isPrimary: true })
+        // …puis le verrou s'engage (écriture en cours ailleurs) avant la fin du
+        // geste. `endDrag` revérifiait déjà `disabled`, pas ce chemin-ci.
+        rerender(<TaskCard task={task} onUnassign={onUnassign} disabled />)
+        fireEvent.pointerUp(card, { clientX: 0, clientY: 0, pointerId: 1, isPrimary: true })
+
+        expect(onUnassign).not.toHaveBeenCalled()
+      })
+    })
+
     it('closes the enrichment panel on a leftward swipe instead of unassigning when both apply', async () => {
       const task = await addTask({ plannedDayId: 'day-1', timeBlockId: 'block-1' })
       const onUnassign = vi.fn()

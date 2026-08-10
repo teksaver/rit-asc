@@ -1,11 +1,25 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
-import { db } from '../db'
+import { ChevronLeft, ChevronRight, X } from 'lucide-react'
+import { db, UNASSIGNED_PLANNED_DAY_ID } from '../db'
+import { useIsMounted } from '../hooks/useIsMounted'
+import { useMediaQuery } from '../hooks/useMediaQuery'
 import { useTodayISO } from '../hooks/useTodayISO'
 import { addDays, getWeekRange, parseISODate } from '../services/weekRange'
+import { TaskCard } from './TaskCard'
 import { TaskListItem } from './TaskListItem'
 import './WeekView.css'
+
+// Clé composite `${plannedDayId}::${timeBlockId}` posée sur chaque cible de
+// dépose (jour et bloc). Nécessaire car les blocs appartiennent à un
+// dayTemplate, pas à un jour précis : le même `timeBlockId` peut apparaître
+// plusieurs fois dans la semaine (même modèle utilisé sur plusieurs jours).
+// Le suffixe vide (`${plannedDayId}::`) désigne une dépose sur le jour lui-même
+// (pas de plage horaire précise) ; `closest('[data-time-block]')` remonte au
+// jour uniquement quand la dépose n'a touché aucun bloc imbriqué.
+function dropKeyFor(plannedDayId, timeBlockId = '') {
+  return `${plannedDayId}::${timeBlockId}`
+}
 
 const WEEKDAY_FORMATTER = new Intl.DateTimeFormat('fr-FR', { weekday: 'long' })
 const DAY_MONTH_FORMATTER = new Intl.DateTimeFormat('fr-FR', { day: '2-digit', month: '2-digit' })
@@ -33,6 +47,9 @@ export function WeekView() {
   // passe pendant que l'utilisateur regarde « aujourd'hui », les bornes
   // avancent sans que la semaine affichée ne bouge d'elle-même.
   const todayISO = useTodayISO()
+  // Un seul rendu du Dépôt à la fois (panneau desktop OU tiroir mobile) :
+  // jamais les deux, pour ne pas dupliquer les id de <select> de TaskCard.
+  const isDesktopDepot = useMediaQuery('(min-width: 720px)')
   const currentMondayISO = getWeekRange(todayISO).mondayISO
   const maxMondayISO = addDays(currentMondayISO, MAX_WEEKS_FORWARD * 7)
 
@@ -44,10 +61,6 @@ export function WeekView() {
 
   const isCurrentWeek = mondayISO === currentMondayISO
   const isMaxWeek = mondayISO === maxMondayISO
-  // La vue Planification n'assigne que sur la semaine courante, plus S+1 via son
-  // bouton de duplication : au-delà, y renvoyer l'utilisateur est une impasse.
-  // L'assignation directe depuis cette vue arrive avec la story 5.3.
-  const isPlannableFromPlanningView = isCurrentWeek || mondayISO === addDays(currentMondayISO, 7)
 
   // A11Y : un bouton désactivé perd le focus (rendu au <body>) dès que React
   // commite l'attribut `disabled`, avant même qu'un effet ne s'exécute. On capture
@@ -62,6 +75,50 @@ export function WeekView() {
   const todayButtonRef = useRef(null)
   const lastActiveElementRef = useRef(null)
   const previousBoundsRef = useRef({ isCurrentWeek, isMaxWeek })
+  const depotDialogRef = useRef(null)
+  const depotHeadingRef = useRef(null)
+  const errorBannerRef = useRef(null)
+
+  // Dépôt (Story 5.2) : affectation d'une tâche à un jour/plage de la semaine
+  // affichée, par glisser-déposer ou via le sélecteur accessible de TaskCard.
+  // Le verrou est scopé par taskId (Story 5.3) : affecter une tâche ne bloque
+  // plus les autres cartes du Dépôt pendant que sa propre écriture Dexie est
+  // en vol.
+  const [pendingTaskIds, setPendingTaskIds] = useState(() => new Set())
+  const pendingTaskIdsRef = useRef(new Set())
+  // L'erreur porte une identité (`key`) et non seulement son libellé : deux
+  // affectations concurrentes peuvent maintenant échouer avec le même texte, et
+  // React court-circuiterait le re-rendu — le nœud role="alert" ne serait pas
+  // remonté, donc pas réannoncé aux lecteurs d'écran.
+  const [error, setError] = useState(null)
+  const errorSeqRef = useRef(0)
+  const [hoveredDropKey, setHoveredDropKey] = useState(null)
+  const isMountedRef = useIsMounted()
+
+  // Assignation de Journée Type et duplication de semaine (Story 5.4, reprend
+  // la logique de l'ex-PlanningView). Verrou volontairement global (pas scopé
+  // par date comme le Dépôt) : une seule mutation de structure de semaine à la
+  // fois, conformément à AD-7. Le verrou est porté par un ref lu
+  // synchroniquement et signalé par `aria-disabled`, non par `disabled` : un
+  // contrôle réellement désactivé perd le focus clavier au commit.
+  const [templateSelections, setTemplateSelections] = useState({})
+  const [isAssigning, setIsAssigning] = useState(false)
+  const [assigningDate, setAssigningDate] = useState(null)
+  const [isDuplicating, setIsDuplicating] = useState(false)
+  const [pendingPlanAction, setPendingPlanAction] = useState(null)
+  const [planError, setPlanError] = useState(null)
+  const planErrorSeqRef = useRef(0)
+  const assignDialogRef = useRef(null)
+  const assignTriggerRef = useRef(null)
+  // Même règle que `pendingTaskIdsRef` plus haut : les gardes de concurrence
+  // lisent le ref, jamais l'état. `isPlanBusy` vient de la fermeture de rendu et
+  // reste à `false` tant que React n'a pas re-rendu, donc deux clics synchrones
+  // passeraient tous les deux — et `plannedDays.date` étant un index unique, la
+  // seconde écriture lèverait une ConstraintError. L'état ne sert plus qu'à
+  // l'affichage (`aria-disabled`, `aria-busy`).
+  const isPlanBusyRef = useRef(false)
+  const pendingPlanActionRef = useRef(null)
+  const isPlanBusy = isAssigning || isDuplicating || pendingPlanAction !== null
 
   // Le clamp vit à l'intérieur du updater fonctionnel (relit `previous`, pas la
   // fermeture de rendu) : deux clics qui s'exécutent avant qu'un re-rendu ne
@@ -102,6 +159,17 @@ export function WeekView() {
     () => db.plannedDays.where('date').between(mondayISO, sundayISO, true, true).toArray(),
     [mondayISO, sundayISO],
   )
+  // Requête dédiée à la semaine N+1 : la grille affichée ne charge que la
+  // semaine courante (ligne ci-dessus), mais la duplication (Story 5.4) doit
+  // savoir si la semaine cible porte déjà des affectations, pour proposer la
+  // confirmation d'écrasement. Elle ne sert QUE de détection de conflit côté
+  // IHM : les `id` écrits sont relus dans la transaction, pas pris ici.
+  const nextWeekMondayISO = addDays(mondayISO, 7)
+  const nextWeekSundayISO = addDays(sundayISO, 7)
+  const nextWeekPlannedDays = useLiveQuery(
+    () => db.plannedDays.where('date').between(nextWeekMondayISO, nextWeekSundayISO, true, true).toArray(),
+    [nextWeekMondayISO, nextWeekSundayISO],
+  )
   const dayTemplates = useLiveQuery(() => db.dayTemplates.toArray(), [])
   const timeBlocks = useLiveQuery(() => db.timeBlocks.toArray(), [])
   const categories = useLiveQuery(() => db.categories.toArray(), [])
@@ -115,9 +183,291 @@ export function WeekView() {
       ? []
       : db.tasks.where('plannedDayId').anyOf(plannedDayIds).toArray()
   }, [plannedDays])
+  const inboxTasks = useLiveQuery(
+    () => db.tasks.where('[status+plannedDayId]').equals(['inbox', UNASSIGNED_PLANNED_DAY_ID]).toArray(),
+    [],
+    [],
+  )
+
+  const sortedInboxTasks = useMemo(
+    () =>
+      [...inboxTasks].sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0)),
+    [inboxTasks],
+  )
+
+  // Le nœud qui portait le focus disparaît avec la bannière : sans cible de
+  // repli, le focus retombe sur <body>. Deux précautions :
+  // - on ne déplace le focus QUE s'il vivait dans la bannière. Safari et Firefox
+  //   sous macOS ne focalisent pas un <button> au clic : sans ce test, un
+  //   utilisateur souris travaillant ailleurs se ferait arracher son focus.
+  // - la cible mobile est le titre du tiroir (non actionnable) et non le bouton
+  //   « Fermer le Dépôt » : après l'annonce, une Entrée réflexe sur un contrôle
+  //   destructif fermerait tout le tiroir. Le tiroir étant un <dialog> modal, la
+  //   cible doit de toute façon vivre dedans.
+  const rescueFocusFromBanner = () => {
+    if (!errorBannerRef.current?.contains(document.activeElement)) return
+    const fallback = isDesktopDepot ? headingRef.current : depotHeadingRef.current
+    // Focalisé avant le retrait du nœud : React ne déplace pas le focus en
+    // supprimant un élément qui ne l'a plus.
+    fallback?.focus()
+  }
+
+  const assignTask = async (taskId, dropKey) => {
+    // La garde lit le ref, pas l'état : `pendingTaskIds` vient de la fermeture
+    // de rendu et reste périmé tant que React n'a pas re-rendu, donc deux
+    // invocations synchrones (double dépose, double changement) passeraient
+    // toutes deux. Le ref porte la vérité, l'état n'en est que le miroir.
+    if (pendingTaskIdsRef.current.has(taskId) || !dropKey) return
+    const [plannedDayId, timeBlockId] = dropKey.split('::')
+    if (!plannedDayId) return
+    pendingTaskIdsRef.current.add(taskId)
+    setPendingTaskIds(new Set(pendingTaskIdsRef.current))
+    // Ce `setError(null)` détruit la bannière au même titre que le bouton
+    // d'effacement : même sauvetage du focus.
+    rescueFocusFromBanner()
+    setError(null)
+    try {
+      await db.tasks.update(taskId, { plannedDayId, timeBlockId: timeBlockId || null })
+    } catch (err) {
+      console.error(err)
+      if (isMountedRef.current) {
+        errorSeqRef.current += 1
+        setError({
+          text: "Impossible d'affecter cette tâche pour le moment.",
+          key: errorSeqRef.current,
+        })
+      }
+    } finally {
+      pendingTaskIdsRef.current.delete(taskId)
+      if (isMountedRef.current) setPendingTaskIds(new Set(pendingTaskIdsRef.current))
+    }
+  }
+
+  const clearError = () => {
+    rescueFocusFromBanner()
+    setError(null)
+  }
+
+  const reportPlanError = (text) => {
+    if (!isMountedRef.current) return
+    planErrorSeqRef.current += 1
+    setPlanError({ text, key: planErrorSeqRef.current })
+  }
+
+  // L'`id` cible est résolu DANS la transaction, pas lu dans les snapshots
+  // `useLiveQuery` du rendu : ceux-ci peuvent être périmés (second onglet, ou
+  // modale de confirmation restée ouverte un moment), et `plannedDays.date`
+  // étant unique, écrire un id périmé sur une date reprise entre-temps lèverait
+  // une ConstraintError. Lecture et écriture partageant la transaction, la date
+  // ne peut pas changer de main entre les deux.
+  const upsertPlannedDay = (date, dayTemplateId) =>
+    db.transaction('rw', db.plannedDays, async () => {
+      const existing = await db.plannedDays.where('date').equals(date).first()
+      await db.plannedDays.put({ id: existing?.id ?? crypto.randomUUID(), date, dayTemplateId })
+    })
+
+  const openPlanConfirm = (action, triggerElement) => {
+    // showModal() lève InvalidStateError sur un <dialog> déjà ouvert — même
+    // garde qu'`openDepot` plus bas. Elle passe AVANT la prise du verrou :
+    // celui-ci vit dans un ref, il ne s'auto-répare donc pas comme l'état
+    // dérivé qu'il remplace. Une exception après l'avoir posé figerait toute la
+    // planification jusqu'au rechargement de la page.
+    const dialog = assignDialogRef.current
+    if (!dialog || dialog.open) return
+    dialog.showModal()
+    // Le verrou couvre toute la fenêtre modale : tant que la confirmation est
+    // en attente, aucune autre mutation de structure de semaine ne démarre.
+    isPlanBusyRef.current = true
+    pendingPlanActionRef.current = action
+    assignTriggerRef.current = triggerElement
+    setPendingPlanAction(action)
+  }
+
+  // Le rapatriement du focus est délégué à l'effet ci-dessous plutôt qu'appelé
+  // ici : le déclencheur n'est certes plus `disabled`, mais il est encore dans
+  // le top-layer du <dialog> au moment du clic sur "Annuler"/"Confirmer". On
+  // attend donc que la fermeture soit commitée — même stratégie que le
+  // rapatriement de focus de la navigation temporelle plus haut.
+  const closePlanConfirm = () => {
+    // Le verrou n'est rendu que si l'action en attente n'a jamais démarré
+    // (Échap, "Annuler", clic sur le fond). Sur le chemin de confirmation,
+    // `confirmPendingPlanAction` a déjà vidé ce ref et c'est le `finally` de
+    // l'écriture qui rendra le verrou : le relâcher ici laisserait une seconde
+    // mutation démarrer alors que la première est encore en vol — la modale
+    // reste fermable par Échap pendant toute la durée de l'écriture.
+    if (pendingPlanActionRef.current !== null) isPlanBusyRef.current = false
+    pendingPlanActionRef.current = null
+    assignDialogRef.current?.close()
+    if (isMountedRef.current) setPendingPlanAction(null)
+  }
+
+  useEffect(() => {
+    if (pendingPlanAction === null && assignTriggerRef.current) {
+      assignTriggerRef.current.focus()
+      assignTriggerRef.current = null
+    }
+  }, [pendingPlanAction])
+
+  const performAssign = async (date, dayTemplateId) => {
+    setIsAssigning(true)
+    setAssigningDate(date)
+    setPlanError(null)
+    try {
+      await upsertPlannedDay(date, dayTemplateId)
+    } catch (err) {
+      console.error(err)
+      reportPlanError("Impossible d'assigner cette journée type.")
+    } finally {
+      isPlanBusyRef.current = false
+      if (isMountedRef.current) {
+        setIsAssigning(false)
+        setAssigningDate(null)
+      }
+    }
+  }
+
+  const assignTemplate = (date, triggerElement) => {
+    if (isPlanBusyRef.current) return
+    const dayTemplateId = templateSelections[date]
+    if (!dayTemplateId) {
+      reportPlanError('Choisissez une journée type avant de l’assigner.')
+      return
+    }
+
+    // Détection de conflit : c'est bien le snapshot du rendu qui décide s'il faut
+    // demander confirmation (question d'IHM). Seule l'écriture, elle, relit la
+    // base — l'`id` de cette ligne n'est volontairement pas transporté.
+    if (plannedDaysByDate[date]) {
+      openPlanConfirm({ kind: 'assign', date, dayTemplateId }, triggerElement)
+      return
+    }
+
+    isPlanBusyRef.current = true
+    performAssign(date, dayTemplateId)
+  }
+
+  const performDuplicate = async () => {
+    setIsDuplicating(true)
+    setPlanError(null)
+    let sourceWeekWasEmpty = false
+    try {
+      await db.transaction('rw', db.plannedDays, async () => {
+        // Les deux semaines sont relues ici, et non reprises des snapshots
+        // `useLiveQuery` : même raison que dans `upsertPlannedDay`. On écrit en
+        // direct plutôt que de repasser par `upsertPlannedDay`, qui relirait la
+        // base date par date là où deux lectures bornées suffisent.
+        const currentRows = await db.plannedDays
+          .where('date')
+          .between(mondayISO, sundayISO, true, true)
+          .toArray()
+        // `duplicateWeek` a déjà refusé de dupliquer une semaine vide, mais sur
+        // la foi du snapshot de rendu. On revérifie l'invariant sur la base :
+        // sans cela, une semaine source vidée entre-temps ne déclencherait que
+        // la branche `delete` ci-dessous — la "duplication" effacerait purement
+        // et simplement la semaine cible.
+        if (currentRows.length === 0) {
+          sourceWeekWasEmpty = true
+          return
+        }
+
+        const nextRows = await db.plannedDays
+          .where('date')
+          .between(nextWeekMondayISO, nextWeekSundayISO, true, true)
+          .toArray()
+        const currentRowsByDate = Object.fromEntries(currentRows.map((row) => [row.date, row]))
+        const nextRowsByDate = Object.fromEntries(nextRows.map((row) => [row.date, row]))
+
+        for (const date of dates) {
+          const nextDate = addDays(date, 7)
+          const current = currentRowsByDate[date]
+          const existingNext = nextRowsByDate[nextDate]
+          if (current) {
+            await db.plannedDays.put({
+              id: existingNext?.id ?? crypto.randomUUID(),
+              date: nextDate,
+              dayTemplateId: current.dayTemplateId,
+            })
+          } else if (existingNext) {
+            await db.plannedDays.delete(existingNext.id)
+          }
+        }
+      })
+      if (sourceWeekWasEmpty) reportPlanError('Aucune journée planifiée cette semaine à dupliquer.')
+    } catch (err) {
+      console.error(err)
+      reportPlanError('Impossible de dupliquer la semaine.')
+    } finally {
+      isPlanBusyRef.current = false
+      if (isMountedRef.current) setIsDuplicating(false)
+    }
+  }
+
+  const duplicateWeek = (triggerElement) => {
+    if (isPlanBusyRef.current) return
+
+    const hasCurrentAssignment = dates.some((date) => plannedDaysByDate[date])
+    if (!hasCurrentAssignment) {
+      reportPlanError('Aucune journée planifiée cette semaine à dupliquer.')
+      return
+    }
+
+    const nextWeekHasExisting = dates.some((date) => nextWeekPlannedDaysByDate[addDays(date, 7)])
+    if (nextWeekHasExisting) {
+      openPlanConfirm({ kind: 'duplicate' }, triggerElement)
+      return
+    }
+
+    isPlanBusyRef.current = true
+    performDuplicate()
+  }
+
+  // Le verrou est déjà pris par `openPlanConfirm`, il ne peut donc pas servir de
+  // garde ici : c'est le ref de l'action en attente qui joue ce rôle. Un second
+  // clic synchrone sur "Confirmer" le trouve déjà vidé et repart, là où
+  // `pendingPlanAction` (l'état) serait encore renseigné jusqu'au prochain commit.
+  const confirmPendingPlanAction = async () => {
+    const action = pendingPlanActionRef.current
+    if (!action) return
+    pendingPlanActionRef.current = null
+    // `finally` : les deux `perform*` avalent déjà leurs erreurs, mais un `kind`
+    // inattendu ou une exception future laisserait sinon la modale ouverte, le
+    // focus jamais rendu et le verrou pris.
+    try {
+      if (action.kind === 'assign') {
+        await performAssign(action.date, action.dayTemplateId)
+      } else if (action.kind === 'duplicate') {
+        await performDuplicate()
+      }
+    } finally {
+      isPlanBusyRef.current = false
+      closePlanConfirm()
+    }
+  }
+
+  // showModal() lève InvalidStateError si le <dialog> est déjà ouvert (spec
+  // native) : un double-clic rapide sur le bouton flottant sans cette garde
+  // fait planter le gestionnaire de clic.
+  const openDepot = () => {
+    if (depotDialogRef.current && !depotDialogRef.current.open) depotDialogRef.current.showModal()
+  }
+  const closeDepot = () => depotDialogRef.current?.close()
+
+  // Si le tiroir mobile est ouvert et que la fenêtre franchit le seuil desktop
+  // (rotation, redimensionnement), le <dialog> resterait ouvert par-dessus le
+  // panneau côte-à-côte nouvellement affiché : un "modal fantôme" bloquant le
+  // reste de la page (le <dialog> rend le contenu hors de lui inerte) alors
+  // que son propre contenu (depotList) ne s'y rend plus (`!isDesktopDepot`).
+  // useLayoutEffect (pas useEffect) : le <dialog> natif reste ouvert tant que
+  // l'effet n'a pas tourné, donc un effet passif laisserait peindre une frame
+  // avec le tiroir encore visible (header seul, contenu déjà démonté) avant de
+  // le fermer au tick suivant.
+  useLayoutEffect(() => {
+    if (isDesktopDepot && depotDialogRef.current?.open) depotDialogRef.current.close()
+  }, [isDesktopDepot])
 
   const isLoading =
     plannedDays === undefined ||
+    nextWeekPlannedDays === undefined ||
     dayTemplates === undefined ||
     timeBlocks === undefined ||
     categories === undefined ||
@@ -135,6 +485,10 @@ export function WeekView() {
     acc[plannedDay.date] = plannedDay
     return acc
   }, {})
+  const nextWeekPlannedDaysByDate = (nextWeekPlannedDays ?? []).reduce((acc, plannedDay) => {
+    acc[plannedDay.date] = plannedDay
+    return acc
+  }, {})
   // Tâches groupées par jour planifié : chaque bloc ne filtre plus que sur les
   // tâches de SON jour (au lieu de la semaine entière) pour l'affectation aux blocs.
   const tasksByPlannedDayId = (plannedTasks ?? []).reduce((acc, task) => {
@@ -143,6 +497,79 @@ export function WeekView() {
   }, {})
 
   const hasAnyPlannedDay = (plannedDays ?? []).length > 0
+
+  // Alternative accessible au glisser-déposer (clavier/lecteur d'écran) :
+  // toutes les plages de la semaine affichée, tous jours confondus. Inclut
+  // aussi une option "jour entier" par jour planifié (dropKeyFor sans bloc) :
+  // le glisser-déposer permet de déposer sur un jour sans viser une plage
+  // précise (cf. hasAnyPlannedDay plus haut), le sélecteur clavier doit offrir
+  // la même possibilité pour ne pas être une simple version dégradée du D&D.
+  const assignOptions = dates.flatMap((date) => {
+    const plannedDay = plannedDaysByDate[date]
+    if (!plannedDay) return []
+    const dayLabel = formatDayLabel(date)
+    const blockOptions = [...(timeBlocks ?? [])]
+      .filter((block) => block.dayTemplateId === plannedDay.dayTemplateId)
+      .sort(sortByStartTime)
+      .map((block) => ({
+        id: dropKeyFor(plannedDay.id, block.id),
+        label: `${dayLabel} · ${block.startTime} – ${block.endTime}`,
+      }))
+    return [{ id: dropKeyFor(plannedDay.id), label: `${dayLabel} · Jour entier` }, ...blockOptions]
+  })
+
+  // Un <dialog> ouvert via showModal() vit dans le top layer natif : rien de
+  // ce qui est rendu en dehors de lui ne peut apparaître visuellement
+  // au-dessus (même avec z-index), donc l'erreur doit être rendue DANS le
+  // tiroir quand il est actif, sinon elle reste invisible derrière le fond
+  // occultant. Une seule instance à la fois (miroir du ternaire de depotList
+  // ci-dessous) pour ne pas annoncer l'alerte deux fois aux lecteurs d'écran.
+  // La `key` force le remontage du nœud à chaque nouvelle erreur, y compris
+  // quand le libellé est identique au précédent : c'est l'insertion du nœud
+  // role="alert" qui déclenche l'annonce vocale. Elle est portée par le seul
+  // nœud de texte, pas par la bannière entière : le bouton d'effacement n'est
+  // ainsi jamais détruit et ne perd pas le focus clavier si une seconde erreur
+  // survient pendant que l'utilisateur l'a sous le doigt.
+  const errorBanner = error ? (
+    <div className="week-view__error" ref={errorBannerRef}>
+      <span key={error.key} role="alert">
+        {error.text}
+      </span>
+      <button
+        type="button"
+        className="week-view__error-dismiss"
+        aria-label="Effacer le message d'erreur"
+        onClick={clearError}
+      >
+        <X size={16} aria-hidden="true" />
+      </button>
+    </div>
+  ) : null
+
+  const depotList =
+    sortedInboxTasks.length === 0 ? (
+      <p className="week-view__no-task">Aucune tâche à affecter pour le moment.</p>
+    ) : (
+      <ul className="week-view__depot-list">
+        {sortedInboxTasks.map((task) => {
+          const isPending = pendingTaskIds.has(task.id)
+          return (
+            <TaskCard
+              key={task.id}
+              task={task}
+              categoriesMap={categoriesById}
+              draggable={hasAnyPlannedDay}
+              onDrop={assignTask}
+              onDragOver={setHoveredDropKey}
+              assignOptions={assignOptions}
+              onAssign={assignTask}
+              disabled={isPending}
+              busy={isPending}
+            />
+          )
+        })}
+      </ul>
+    )
 
   return (
     <div className="week-view">
@@ -191,8 +618,26 @@ export function WeekView() {
           >
             Exporter
           </button>
+          <button
+            type="button"
+            className="week-view__duplicate"
+            disabled={isLoading}
+            aria-disabled={isPlanBusy ? 'true' : undefined}
+            aria-busy={isDuplicating}
+            onClick={(event) => duplicateWeek(event.currentTarget)}
+          >
+            Dupliquer sur la semaine suivante
+          </button>
         </div>
       </div>
+
+      {isDesktopDepot && errorBanner}
+
+      {planError && (
+        <div className="week-view__plan-error" role="alert" key={planError.key}>
+          {planError.text}
+        </div>
+      )}
 
       {isLoading && (
         <p className="week-view__loading" aria-live="polite">
@@ -202,83 +647,189 @@ export function WeekView() {
 
       {!isLoading && !hasAnyPlannedDay && (
         <p className="week-view__empty" aria-live="polite">
-          {isPlannableFromPlanningView
-            ? "Aucune journée n'est planifiée cette semaine. Rendez-vous dans la Planification pour organiser vos journées."
-            : "Aucune journée n'est planifiée cette semaine."}
+          Aucune journée n'est planifiée cette semaine.
         </p>
       )}
 
-      {!isLoading && (
-        <ol className="week-view__days">
-          {dates.map((date) => {
-            const plannedDay = plannedDaysByDate[date]
-            const template = plannedDay ? dayTemplatesById[plannedDay.dayTemplateId] : null
-            const dayBlocks = plannedDay
-              ? [...timeBlocks]
-                  .filter((block) => block.dayTemplateId === plannedDay.dayTemplateId)
-                  .sort(sortByStartTime)
-              : []
-            const dayTasks = plannedDay ? (tasksByPlannedDayId[plannedDay.id] ?? []) : []
-            const dayBlockIds = new Set(dayBlocks.map((block) => block.id))
-            const orphanTasks = dayTasks.filter((task) => !dayBlockIds.has(task.timeBlockId))
+      <div className="week-view__body">
+        {!isLoading && (
+          <ol className="week-view__days">
+            {dates.map((date) => {
+              const plannedDay = plannedDaysByDate[date]
+              const template = plannedDay ? dayTemplatesById[plannedDay.dayTemplateId] : null
+              const dayBlocks = plannedDay
+                ? [...timeBlocks]
+                    .filter((block) => block.dayTemplateId === plannedDay.dayTemplateId)
+                    .sort(sortByStartTime)
+                : []
+              const dayTasks = plannedDay ? (tasksByPlannedDayId[plannedDay.id] ?? []) : []
+              const dayBlockIds = new Set(dayBlocks.map((block) => block.id))
+              const orphanTasks = dayTasks.filter((task) => !dayBlockIds.has(task.timeBlockId))
+              const dayDropKey = plannedDay ? dropKeyFor(plannedDay.id) : undefined
+              const isDayDropTarget = Boolean(plannedDay) && hoveredDropKey === dayDropKey
 
-            return (
-              <li key={date} className="week-view__day">
-                <h3 className="week-view__day-label">{formatDayLabel(date)}</h3>
+              return (
+                <li
+                  key={date}
+                  className={`week-view__day${isDayDropTarget ? ' week-view__day--drag-over' : ''}`}
+                  data-time-block={dayDropKey}
+                >
+                  <h3 className="week-view__day-label">{formatDayLabel(date)}</h3>
 
-                {!plannedDay && <p className="week-view__day-empty">Aucune journée planifiée</p>}
+                  {!plannedDay && <p className="week-view__day-empty">Aucune journée planifiée</p>}
 
-                {plannedDay && (
-                  <div className="week-view__day-body">
-                    <p className="week-view__day-template">
-                      {template ? template.name : 'Modèle supprimé'}
-                    </p>
-                    {dayBlocks.length === 0 ? (
-                      <p className="week-view__day-empty">Aucune plage horaire</p>
-                    ) : (
-                      <ul className="week-view__blocks">
-                        {dayBlocks.map((block) => {
-                          const category = categoriesById[block.categoryId]
-                          const blockTasks = dayTasks.filter((task) => task.timeBlockId === block.id)
-                          return (
-                            <li key={block.id} className="week-view__block">
-                              <div className="week-view__block-header">
-                                <span className="week-view__block-time">
-                                  {block.startTime} – {block.endTime}
-                                </span>
-                                {category && (
-                                  <span className="week-view__block-category">{category.name}</span>
+                  {plannedDay && (
+                    <div className="week-view__day-body">
+                      <p className="week-view__day-template">
+                        {template ? template.name : 'Modèle supprimé'}
+                      </p>
+                      {dayBlocks.length === 0 ? (
+                        <p className="week-view__day-empty">Aucune plage horaire</p>
+                      ) : (
+                        <ul className="week-view__blocks">
+                          {dayBlocks.map((block) => {
+                            const category = categoriesById[block.categoryId]
+                            const blockTasks = dayTasks.filter((task) => task.timeBlockId === block.id)
+                            const blockDropKey = dropKeyFor(plannedDay.id, block.id)
+                            const isBlockDropTarget = hoveredDropKey === blockDropKey
+                            return (
+                              <li
+                                key={block.id}
+                                className={`week-view__block${
+                                  isBlockDropTarget ? ' week-view__block--drag-over' : ''
+                                }`}
+                                data-time-block={blockDropKey}
+                              >
+                                <div className="week-view__block-header">
+                                  <span className="week-view__block-time">
+                                    {block.startTime} – {block.endTime}
+                                  </span>
+                                  {category && (
+                                    <span className="week-view__block-category">{category.name}</span>
+                                  )}
+                                </div>
+                                {blockTasks.length > 0 && (
+                                  <ul className="week-view__block-tasks">
+                                    {blockTasks.map((task) => (
+                                      <TaskListItem key={task.id} task={task} />
+                                    ))}
+                                  </ul>
                                 )}
-                              </div>
-                              {blockTasks.length > 0 && (
-                                <ul className="week-view__block-tasks">
-                                  {blockTasks.map((task) => (
-                                    <TaskListItem key={task.id} task={task} />
-                                  ))}
-                                </ul>
-                              )}
-                            </li>
-                          )
-                        })}
-                      </ul>
-                    )}
-                    {orphanTasks.length > 0 && (
-                      <div className="week-view__day-orphaned">
-                        <p className="week-view__day-orphaned-heading">Tâches sans plage horaire</p>
-                        <ul className="week-view__block-tasks">
-                          {orphanTasks.map((task) => (
-                            <TaskListItem key={task.id} task={task} />
-                          ))}
+                              </li>
+                            )
+                          })}
                         </ul>
-                      </div>
-                    )}
+                      )}
+                      {orphanTasks.length > 0 && (
+                        <div className="week-view__day-orphaned">
+                          <p className="week-view__day-orphaned-heading">Tâches sans plage horaire</p>
+                          <ul className="week-view__block-tasks">
+                            {orphanTasks.map((task) => (
+                              <TaskListItem key={task.id} task={task} />
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="week-view__day-assign">
+                    <label className="week-view__day-assign-field">
+                      Journée type
+                      {/* Pas de `disabled` ici : changer une sélection n'écrit
+                          rien en base, et neutraliser les sept sélecteurs de la
+                          semaine pendant l'assignation d'un seul jour
+                          recréerait le verrouillage d'écran global qu'on évite. */}
+                      <select
+                        value={templateSelections[date] ?? ''}
+                        onChange={(event) =>
+                          setTemplateSelections((current) => ({ ...current, [date]: event.target.value }))
+                        }
+                      >
+                        <option value="">Choisir…</option>
+                        {(dayTemplates ?? []).map((dayTemplate) => (
+                          <option key={dayTemplate.id} value={dayTemplate.id}>
+                            {dayTemplate.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <button
+                      type="button"
+                      // `aria-disabled` et non `disabled` : un contrôle réellement
+                      // désactivé sort de l'arbre d'accessibilité et le focus
+                      // clavier retombe sur <body> dès le commit. La garde
+                      // synchrone de `assignTemplate` protège déjà l'écriture.
+                      className="week-view__day-assign-button"
+                      aria-disabled={isPlanBusy ? 'true' : undefined}
+                      aria-busy={assigningDate === date}
+                      onClick={(event) => assignTemplate(date, event.currentTarget)}
+                    >
+                      Assigner
+                    </button>
                   </div>
-                )}
-              </li>
-            )
-          })}
-        </ol>
-      )}
+                </li>
+              )
+            })}
+          </ol>
+        )}
+
+        <aside className="week-view__depot-panel" aria-label="Dépôt">
+          <h3 className="week-view__depot-heading">Dépôt</h3>
+          {isDesktopDepot && depotList}
+        </aside>
+      </div>
+
+      <button type="button" className="week-view__depot-toggle" onClick={openDepot}>
+        Ouvrir le Dépôt{sortedInboxTasks.length > 0 ? ` (${sortedInboxTasks.length})` : ''}
+      </button>
+
+      <dialog ref={depotDialogRef} className="week-view__depot-dialog" aria-label="Dépôt">
+        <div className="week-view__depot-dialog-header">
+          <h3 className="week-view__depot-heading" ref={depotHeadingRef} tabIndex={-1}>
+            Dépôt
+          </h3>
+          <button
+            type="button"
+            className="week-view__depot-close"
+            aria-label="Fermer le Dépôt"
+            onClick={closeDepot}
+          >
+            <X size={20} aria-hidden="true" />
+          </button>
+        </div>
+        {!isDesktopDepot && errorBanner}
+        {!isDesktopDepot && depotList}
+      </dialog>
+
+      <dialog
+        ref={assignDialogRef}
+        className="week-view__assign-dialog"
+        aria-label="Confirmation"
+        // `onClose` en plus d'`onCancel` : c'est l'événement que TOUTE voie de
+        // fermeture déclenche. Le verrou vivant dans un ref ne s'auto-répare
+        // pas — une fermeture par un chemin non prévu le laisserait pris et
+        // rendrait la planification inerte sans le moindre indice à l'écran.
+        onClose={closePlanConfirm}
+        onCancel={closePlanConfirm}
+        onClick={(event) => {
+          if (event.target === assignDialogRef.current) closePlanConfirm()
+        }}
+      >
+        <p>
+          {pendingPlanAction?.kind === 'duplicate'
+            ? 'Des journées sont déjà planifiées la semaine prochaine. Voulez-vous les écraser ?'
+            : 'Une journée est déjà planifiée à cette date. Voulez-vous l’écraser ?'}
+        </p>
+        <div className="week-view__assign-dialog-actions">
+          <button type="button" onClick={closePlanConfirm}>
+            Annuler
+          </button>
+          <button type="button" className="week-view__assign-dialog-confirm" onClick={confirmPendingPlanAction}>
+            Confirmer
+          </button>
+        </div>
+      </dialog>
     </div>
   )
 }

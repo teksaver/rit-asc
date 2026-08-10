@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import App from './App'
 import { db } from './db'
 import * as cycleJump from './services/cycleJump'
@@ -25,6 +25,28 @@ describe('App', () => {
   it("shows the Aujourd'hui view by default", () => {
     render(<App />)
     expect(screen.getByRole('heading', { name: "Aujourd'hui", level: 1 })).toBeInTheDocument()
+  })
+
+  it("ramène l'onglet focalisé dans le champ visible de la barre d'onglets (Story 5.6)", () => {
+    // La barre d'onglets défile horizontalement à partir de ~390px ; le
+    // navigateur n'y amène pas toujours l'onglet focalisé de lui-même, ce qui
+    // laisserait un utilisateur au clavier sur une cible hors écran. jsdom ne
+    // calcule aucune mise en page : on vérifie l'appel, la position réelle
+    // relevant de la vérification en navigateur (cf. Dev Agent Record 5.6).
+    // Installation directe et non `vi.spyOn` : jsdom ne définit pas du tout
+    // `scrollIntoView` (« The property is not defined on the object »), il n'y
+    // a donc rien à espionner. C'est aussi ce qui justifie l'appel optionnel
+    // côté App.jsx.
+    const scrollIntoView = vi.fn()
+    HTMLElement.prototype.scrollIntoView = scrollIntoView
+    try {
+      render(<App />)
+      screen.getByRole('button', { name: 'Configuration' }).focus()
+
+      expect(scrollIntoView).toHaveBeenCalledWith({ inline: 'nearest', block: 'nearest' })
+    } finally {
+      delete HTMLElement.prototype.scrollIntoView
+    }
   })
 
   it('navigates to Dépôt and updates the hash', async () => {
@@ -56,13 +78,20 @@ describe('App', () => {
     expect(await screen.findByRole('heading', { name: "Aujourd'hui", level: 1 })).toBeInTheDocument()
   })
 
-  it('navigates to Planification and updates the hash', async () => {
+  it('affiche 4 onglets de navigation, sans « Planification » (Story 5.4)', async () => {
     render(<App />)
 
-    screen.getByRole('button', { name: 'Planification' }).click()
+    const nav = screen.getByRole('navigation', { name: 'Navigation principale' })
+    expect(within(nav).getAllByRole('button')).toHaveLength(4)
+    expect(within(nav).queryByRole('button', { name: 'Planification' })).not.toBeInTheDocument()
+  })
 
-    expect(await screen.findByRole('heading', { name: 'Planification', level: 1 })).toBeInTheDocument()
-    expect(window.location.hash).toBe('#/planification')
+  it("affiche une page introuvable pour l'ancienne route #/planification, retirée par la Story 5.4", async () => {
+    window.location.hash = '#/planification'
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: 'Page introuvable', level: 1 })).toBeInTheDocument()
   })
 
   it('navigates to Semaine and updates the hash', async () => {

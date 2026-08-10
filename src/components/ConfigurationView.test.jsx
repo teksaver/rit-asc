@@ -1,6 +1,10 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
-import { ConfigurationView, BACKUP_FILE_MAX_SIZE_BYTES } from './ConfigurationView'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
+import {
+  ConfigurationView,
+  BACKUP_FILE_MAX_SIZE_BYTES,
+  BACKUP_RESTORE_RELOAD_DELAY_MS,
+} from './ConfigurationView'
 import { db } from '../db'
 import * as backupService from '../services/backupService'
 
@@ -9,6 +13,14 @@ describe('ConfigurationView', () => {
     await db.dayTemplates.clear()
     await db.timeBlocks.clear()
     await db.categories.clear()
+  })
+
+  // Sans ce filet, un `vi.spyOn` posé dans un test (console.error, db.*,
+  // setTimeout…) survit à tous les suivants du fichier. Portée limitée aux
+  // spies : ni le monkey-patching direct d'une propriété globale, ni
+  // `vi.useFakeTimers()` ne sont défaits ici.
+  afterEach(() => {
+    vi.restoreAllMocks()
   })
 
   it('creates a new day template and selects it', async () => {
@@ -431,6 +443,151 @@ describe('ConfigurationView', () => {
       expect(screen.getByRole('button', { name: 'Restaurer' })).not.toBeDisabled()
 
       exportSpy.mockRestore()
+    })
+  })
+
+  describe('Assainissement des états asynchrones (Story 5.3)', () => {
+    it('marque aria-busy sur le formulaire de journée type pendant sa création', async () => {
+      const addSpy = vi.spyOn(db.dayTemplates, 'add')
+      let resolveAdd
+      addSpy.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveAdd = resolve
+          }),
+      )
+
+      render(<ConfigurationView />)
+
+      const input = screen.getByLabelText('Nom de la journée type')
+      fireEvent.change(input, { target: { value: 'Télétravail' } })
+      const form = input.closest('form')
+      fireEvent.submit(form)
+
+      expect(form).toHaveAttribute('aria-busy', 'true')
+
+      resolveAdd()
+      await waitFor(() => expect(form).not.toHaveAttribute('aria-busy', 'true'))
+    })
+
+    it('marque aria-busy sur le formulaire de plage horaire pendant son ajout', async () => {
+      const dayTemplateId = crypto.randomUUID()
+      await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+      const categoryId = crypto.randomUUID()
+      await db.categories.add({ id: categoryId, name: 'Travail', color: '#BFDBFE' })
+
+      const addSpy = vi.spyOn(db.timeBlocks, 'add')
+      let resolveAdd
+      addSpy.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveAdd = resolve
+          }),
+      )
+
+      render(<ConfigurationView />)
+      fireEvent.click(await screen.findByRole('option', { name: 'Télétravail' }))
+
+      const categorySelect = screen.getByLabelText('Catégorie')
+      fireEvent.change(screen.getByLabelText('Début'), { target: { value: '09:00' } })
+      fireEvent.change(screen.getByLabelText('Fin'), { target: { value: '12:00' } })
+      fireEvent.change(categorySelect, { target: { value: categoryId } })
+      const form = categorySelect.closest('form')
+      fireEvent.submit(form)
+
+      expect(form).toHaveAttribute('aria-busy', 'true')
+
+      resolveAdd()
+      await waitFor(() => expect(form).not.toHaveAttribute('aria-busy', 'true'))
+    })
+
+    it('marque aria-busy sur les actions de sauvegarde pendant le téléchargement', async () => {
+      const exportSpy = vi.spyOn(backupService, 'exportBackup')
+      let resolveExport
+      exportSpy.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveExport = resolve
+          }),
+      )
+
+      render(<ConfigurationView />)
+      const saveButton = screen.getByRole('button', { name: 'Sauvegarder' })
+      fireEvent.click(saveButton)
+
+      const backupActions = saveButton.closest('.configuration-view__backup-actions')
+      expect(backupActions).toHaveAttribute('aria-busy', 'true')
+
+      resolveExport(new Blob(['{}'], { type: 'application/json' }))
+      await waitFor(() => expect(backupActions).not.toHaveAttribute('aria-busy', 'true'))
+    })
+
+    it('ne tente pas de mettre à jour le state après démontage pendant la création d’une journée type', async () => {
+      const addSpy = vi.spyOn(db.dayTemplates, 'add')
+      let resolveAdd
+      addSpy.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveAdd = resolve
+          }),
+      )
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+      const { unmount } = render(<ConfigurationView />)
+      const input = screen.getByLabelText('Nom de la journée type')
+      fireEvent.change(input, { target: { value: 'Télétravail' } })
+      fireEvent.submit(input.closest('form'))
+
+      unmount()
+      resolveAdd()
+      await act(async () => {
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+
+      const hasActWarning = consoleErrorSpy.mock.calls.some(([message]) =>
+        typeof message === 'string' && message.includes('not wrapped in act'),
+      )
+      expect(hasActWarning).toBe(false)
+    })
+
+    it('planifie quand même le rechargement si la vue est démontée pendant la restauration', async () => {
+      const backupBlob = await backupService.exportBackup(db)
+      const backupFile = new File([backupBlob], 'sauvegarde.json', { type: 'application/json' })
+
+      let resolveImport
+      vi.spyOn(backupService, 'importDatabase').mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveImport = resolve
+          }),
+      )
+
+      // Le timer du rechargement est neutralisé (et lui seul, pour ne pas
+      // casser les attentes internes de Testing Library) : le laisser courir
+      // déclencherait un window.location.reload() après la fin du test.
+      const realSetTimeout = globalThis.setTimeout
+      const setTimeoutSpy = vi
+        .spyOn(globalThis, 'setTimeout')
+        .mockImplementation((fn, delay, ...rest) =>
+          delay === BACKUP_RESTORE_RELOAD_DELAY_MS ? 0 : realSetTimeout(fn, delay, ...rest),
+        )
+
+      const { container, unmount } = render(<ConfigurationView />)
+      const fileInput = container.querySelector('input[type="file"]')
+      fireEvent.change(fileInput, { target: { files: [backupFile] } })
+      fireEvent.click(await screen.findByRole('button', { name: 'Confirmer' }))
+
+      unmount()
+      resolveImport()
+      await act(async () => {
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+
+      // La restauration des spies est assurée par l'`afterEach` du fichier,
+      // y compris si l'assertion ci-dessous lève.
+      expect(setTimeoutSpy.mock.calls.some(([, delay]) => delay === BACKUP_RESTORE_RELOAD_DELAY_MS)).toBe(true)
     })
   })
 })

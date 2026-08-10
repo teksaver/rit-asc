@@ -7,7 +7,7 @@
 
 .today-view__date {
   margin: 0;
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: var(--font-weight-medium);
   color: var(--color-text-secondary);
 }
@@ -37,7 +37,7 @@
   background: var(--color-accent);
   color: var(--color-surface);
   text-decoration: none;
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: var(--font-weight-medium);
 }
 
@@ -58,14 +58,14 @@
 
 .today-view__heading {
   margin: 0;
-  font-size: 16px;
+  font-size: 1rem;
   font-weight: var(--font-weight-bold);
   color: var(--color-text-primary);
 }
 
 .today-view__error {
   color: var(--color-text-primary);
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: var(--font-weight-medium);
 }
 
@@ -101,13 +101,13 @@
 }
 
 .today-view__block-time {
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: var(--font-weight-medium);
   color: var(--color-text-primary);
 }
 
 .today-view__block-category {
-  font-size: 13px;
+  font-size: 0.8125rem;
   color: var(--color-text-secondary);
 }
 
@@ -122,7 +122,7 @@
 
 .today-view__no-task {
   margin: 0;
-  font-size: 13px;
+  font-size: 0.8125rem;
   color: var(--color-text-secondary);
 }
 
@@ -130,11 +130,11 @@
   align-self: flex-start;
   min-height: 44px;
   padding: 0 var(--spacing-md);
-  border: 1px dashed var(--color-muted);
+  border: 1px dashed var(--color-border-strong);
   border-radius: var(--radius-full);
   background: transparent;
   color: var(--color-text-secondary);
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-style: italic;
   cursor: pointer;
 }
@@ -164,7 +164,7 @@
 
 .today-view__orphaned-heading {
   margin: 0;
-  font-size: 13px;
+  font-size: 0.8125rem;
   color: var(--color-text-secondary);
 }
 
@@ -178,7 +178,7 @@
 
 .today-view__depot-heading {
   margin: 0;
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: var(--font-weight-medium);
   color: var(--color-text-secondary);
 }

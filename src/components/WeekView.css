@@ -21,7 +21,7 @@
 
 .week-view__heading {
   margin: 0;
-  font-size: 18px;
+  font-size: 1.125rem;
   font-weight: var(--font-weight-bold);
   color: var(--color-text-primary);
 }
@@ -69,7 +69,7 @@
 
 .week-view__today-button {
   padding: 0 var(--spacing-lg);
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 
 .week-view__export {
@@ -78,7 +78,7 @@
   padding: 0 var(--spacing-lg);
   min-height: 44px;
   min-width: 44px;
-  font-size: 14px;
+  font-size: 0.875rem;
   color: var(--color-surface);
   background: var(--color-accent);
   cursor: pointer;
@@ -99,11 +99,102 @@
   outline-offset: 2px;
 }
 
+.week-view__duplicate {
+  border: none;
+  border-radius: var(--radius-full);
+  padding: 0 var(--spacing-lg);
+  min-height: 44px;
+  font-size: 0.875rem;
+  color: var(--color-text-primary);
+  background: var(--color-muted);
+  cursor: pointer;
+  transition: filter 0.2s ease;
+}
+
+.week-view__duplicate:hover:not(:disabled):not([aria-disabled='true']) {
+  filter: brightness(0.95);
+}
+
+/* `:disabled` couvre le chargement initial, `[aria-disabled]` le verrou de
+   planification : ce dernier ne pose pas l'attribut natif pour ne pas arracher
+   le focus clavier (cf. WeekView.jsx), on remplace donc ici l'estompage que le
+   navigateur n'applique plus. Même parti pris que TaskCard.css. */
+.week-view__duplicate:disabled,
+.week-view__duplicate[aria-disabled='true'] {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.week-view__duplicate:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.week-view__plan-error {
+  color: var(--color-text-primary);
+  font-size: 0.8125rem;
+  font-weight: var(--font-weight-medium);
+}
+
 .week-view__loading,
 .week-view__empty {
   margin: 0;
   color: var(--color-text-secondary);
   line-height: 1.5;
+}
+
+.week-view__error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-sm);
+  color: var(--color-text-primary);
+  font-size: 0.8125rem;
+  font-weight: var(--font-weight-medium);
+}
+
+/* Hitbox NFR5 de 44x44 conservée, mais l'affordance visuelle reste discrète :
+   une pastille pleine de 44px accolée à un texte de 0.8125rem écrase la
+   bannière. Le fond n'apparaît qu'au survol. */
+.week-view__error-dismiss {
+  flex-shrink: 0;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--color-text-primary);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Gardé derrière (hover: hover) : sur tactile l'état survolé reste collé après
+   un tap dans plusieurs navigateurs, ce qui recréerait la pastille pleine que
+   l'on vient d'enlever. `:active` fournit le retour au toucher à la place. */
+@media (hover: hover) {
+  .week-view__error-dismiss:hover {
+    background: var(--color-muted);
+  }
+}
+
+.week-view__error-dismiss:active {
+  background: var(--color-muted);
+}
+
+.week-view__error-dismiss:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* Mobile : le Dépôt n'occupe pas de place à côté de la grille, il s'ouvre en
+   tiroir via le bouton flottant (voir .week-view__depot-toggle/-dialog). */
+.week-view__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md);
 }
 
 /* Mobile : défilement vertical, une journée par ligne. */
@@ -116,10 +207,44 @@
   gap: var(--spacing-md);
 }
 
-/* Tablette / Bureau : grille multi-colonnes pour la vue d'ensemble. */
+/* Panneau Dépôt desktop : masqué par défaut, réaffiché en colonne à droite de
+   la grille via .week-view__body (cf. media query 720px ci-dessous). La règle
+   `display` DOIT rester déclarée ici, avant la media query : à spécificité
+   égale, l'ordre dans la feuille tranche, et une déclaration plus bas dans le
+   fichier écraserait silencieusement le `display: flex` du desktop. */
+.week-view__depot-panel {
+  display: none;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-md);
+  background: var(--color-surface);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+  position: sticky;
+  top: var(--spacing-md);
+  max-height: calc(100vh - var(--spacing-lg));
+  overflow-y: auto;
+}
+
+/* Tablette / Bureau : grille multi-colonnes pour la vue d'ensemble, Dépôt
+   affiché côte-à-côte (au lieu du tiroir mobile). */
 @media (min-width: 720px) {
   .week-view__days {
     grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  }
+
+  .week-view__body {
+    display: grid;
+    grid-template-columns: 1fr 280px;
+    align-items: start;
+  }
+
+  .week-view__depot-panel {
+    display: flex;
+  }
+
+  .week-view__depot-toggle {
+    display: none;
   }
 }
 
@@ -135,14 +260,14 @@
 
 .week-view__day-label {
   margin: 0;
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: var(--font-weight-bold);
   color: var(--color-text-primary);
 }
 
 .week-view__day-empty {
   margin: 0;
-  font-size: 13px;
+  font-size: 0.8125rem;
   color: var(--color-text-secondary);
 }
 
@@ -154,7 +279,7 @@
 
 .week-view__day-template {
   margin: 0;
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: var(--font-weight-medium);
   color: var(--color-accent);
 }
@@ -187,13 +312,13 @@
 }
 
 .week-view__block-time {
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: var(--font-weight-medium);
   color: var(--color-text-primary);
 }
 
 .week-view__block-category {
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--color-text-secondary);
 }
 
@@ -205,7 +330,7 @@
 }
 
 .week-view__block-task {
-  font-size: 13px;
+  font-size: 0.8125rem;
   color: var(--color-text-primary);
 }
 
@@ -220,8 +345,211 @@
 
 .week-view__day-orphaned-heading {
   margin: 0;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--color-text-secondary);
+}
+
+/* Cible de dépose survolée pendant un glisser-déposer (jour entier ou plage
+   précise) : même traitement visuel que TodayView pour rester cohérent. */
+.week-view__day--drag-over,
+.week-view__block--drag-over {
+  background: var(--color-muted);
+  box-shadow: inset 0 0 0 2px var(--color-accent);
+}
+
+/* Assignation de Journée Type par jour (Story 5.4). */
+.week-view__day-assign {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--spacing-sm);
+  margin-top: var(--spacing-sm);
+  padding-top: var(--spacing-sm);
+  border-top: 1px solid var(--color-muted);
+}
+
+.week-view__day-assign-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.75rem;
+  color: var(--color-text-secondary);
+}
+
+.week-view__day-assign-field select {
+  border: 1px solid var(--color-muted);
+  border-radius: var(--radius-md);
+  padding: var(--spacing-sm);
+  font-size: 0.8125rem;
+  font-family: inherit;
+  min-height: 44px;
+  color: var(--color-text-primary);
+}
+
+/* Le `<select>` n'est plus jamais désactivé : changer une sélection n'écrit
+   rien en base, seul le bouton "Assigner" déclenche une mutation. La règle
+   `:disabled` qui vivait ici était devenue morte. */
+
+.week-view__day-assign-field select:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -1px;
+  border-color: var(--color-accent);
+}
+
+.week-view__day-assign-button {
+  border: none;
+  border-radius: var(--radius-md);
+  padding: 0 var(--spacing-md);
+  min-height: 44px;
+  font-size: 0.8125rem;
+  background: var(--color-accent);
+  color: var(--color-surface);
+  cursor: pointer;
+}
+
+/* Le bouton ne porte jamais `disabled` (le verrou passe par `aria-disabled`,
+   cf. WeekView.jsx) : seul le sélecteur d'attribut est utile ici. */
+.week-view__day-assign-button[aria-disabled='true'] {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.week-view__day-assign-button:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* Modale de confirmation d'assignation / duplication (Story 5.4). */
+.week-view__assign-dialog {
+  border: none;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+  padding: var(--spacing-md);
+  max-width: 320px;
+  color: var(--color-text-primary);
+}
+
+.week-view__assign-dialog::backdrop {
+  background: var(--color-overlay);
+}
+
+.week-view__assign-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--spacing-sm);
+  margin-top: var(--spacing-md);
+}
+
+.week-view__assign-dialog-actions button {
+  border: none;
+  border-radius: var(--radius-md);
+  padding: 0 var(--spacing-md);
+  min-height: 44px;
+  font-size: 0.875rem;
+  background: var(--color-muted);
+  color: var(--color-text-primary);
+  cursor: pointer;
+}
+
+.week-view__assign-dialog-confirm {
+  background: var(--color-accent);
+  color: var(--color-surface);
+}
+
+.week-view__assign-dialog-actions button:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.week-view__depot-heading {
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-secondary);
+}
+
+.week-view__depot-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.week-view__no-task {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--color-text-secondary);
+}
+
+/* Bouton flottant mobile ouvrant le tiroir Dépôt (masqué sur desktop, cf.
+   media query 720px ci-dessus). Cible tactile généreusement > 44x44px. */
+.week-view__depot-toggle {
+  position: fixed;
+  right: var(--spacing-md);
+  bottom: var(--spacing-md);
+  min-height: 44px;
+  padding: 0 var(--spacing-lg);
+  border: none;
+  border-radius: var(--radius-full);
+  background: var(--color-accent);
+  color: var(--color-surface);
+  font-size: 0.875rem;
+  font-weight: var(--font-weight-medium);
+  box-shadow: var(--shadow-card);
+  cursor: pointer;
+  z-index: 10;
+}
+
+.week-view__depot-toggle:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* Tiroir mobile : <dialog> natif ancré en bas de l'écran (feuille remontante),
+   défilement interne si le Dépôt dépasse 80% de la hauteur visible. */
+.week-view__depot-dialog {
+  border: none;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  box-shadow: var(--shadow-card);
+  padding: var(--spacing-md);
+  margin: auto 0 0;
+  width: 100%;
+  max-width: 480px;
+  max-height: 80vh;
+  overflow-y: auto;
+  color: var(--color-text-primary);
+}
+
+.week-view__depot-dialog::backdrop {
+  background: var(--color-overlay);
+}
+
+.week-view__depot-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-sm);
+  margin-bottom: var(--spacing-sm);
+}
+
+.week-view__depot-close {
+  min-height: 44px;
+  min-width: 44px;
+  border: none;
+  border-radius: var(--radius-full);
+  background: var(--color-muted);
+  color: var(--color-text-primary);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.week-view__depot-close:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
 }
 
 /* Impression système / export PDF : on masque la navigation applicative et le
@@ -231,8 +559,18 @@
   .app__nav,
   .week-view__nav-button,
   .week-view__today-button,
-  .week-view__export {
+  .week-view__export,
+  .week-view__duplicate,
+  .week-view__day-assign,
+  .week-view__depot-panel,
+  .week-view__depot-toggle,
+  .week-view__depot-dialog,
+  .week-view__assign-dialog {
     display: none;
+  }
+
+  .week-view__body {
+    display: block;
   }
 
   .week-view {

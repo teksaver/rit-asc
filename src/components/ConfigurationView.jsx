@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db'
+import { useIsMounted } from '../hooks/useIsMounted'
 import { exportBackup, importDatabase, INVALID_FILE_MSG as BACKUP_INVALID_FILE_MSG } from '../services/backupService'
 import './ConfigurationView.css'
 
@@ -34,7 +35,7 @@ function blocksOverlap(startA, endA, startB, endB) {
 // Generous cap for a local personal task DB backup — guards against picking the wrong file.
 export const BACKUP_FILE_MAX_SIZE_BYTES = 50 * 1024 * 1024
 // Keeps the success message on screen for a moment before window.location.reload() wipes it.
-const BACKUP_RESTORE_RELOAD_DELAY_MS = 1200
+export const BACKUP_RESTORE_RELOAD_DELAY_MS = 1200
 
 function isValidBackupFile(file) {
   const hasJsonExtension = file.name.toLowerCase().endsWith('.json')
@@ -69,6 +70,7 @@ export function ConfigurationView() {
   const hasSubmittedTemplateRef = useRef(false)
   const blockStartInputRef = useRef(null)
   const hasSubmittedBlockRef = useRef(false)
+  const isMountedRef = useIsMounted()
 
   // Same fix as ProgressiveInput/TaskEnrichment: now that these fields are
   // actually disabled during submission, a real browser blurs them the
@@ -132,13 +134,15 @@ export function ConfigurationView() {
     try {
       const id = crypto.randomUUID()
       await db.dayTemplates.add({ id, name })
-      setNewDayTemplateName('')
-      selectDayTemplate(id)
+      if (isMountedRef.current) {
+        setNewDayTemplateName('')
+        selectDayTemplate(id)
+      }
     } catch (err) {
       console.error(err)
-      setTemplateErrorMsg('Impossible de créer ce modèle de journée.')
+      if (isMountedRef.current) setTemplateErrorMsg('Impossible de créer ce modèle de journée.')
     } finally {
-      setIsSubmittingTemplate(false)
+      if (isMountedRef.current) setIsSubmittingTemplate(false)
     }
   }
 
@@ -178,13 +182,15 @@ export function ConfigurationView() {
         startTime: newBlockStart,
         endTime: newBlockEnd,
       })
-      setNewBlockStart('')
-      setNewBlockEnd('')
+      if (isMountedRef.current) {
+        setNewBlockStart('')
+        setNewBlockEnd('')
+      }
     } catch (err) {
       console.error(err)
-      setBlockErrorMsg("Impossible d'ajouter cette plage horaire.")
+      if (isMountedRef.current) setBlockErrorMsg("Impossible d'ajouter cette plage horaire.")
     } finally {
-      setIsSubmittingBlock(false)
+      if (isMountedRef.current) setIsSubmittingBlock(false)
     }
   }
 
@@ -210,12 +216,12 @@ export function ConfigurationView() {
         // download before the browser has actually read the blob.
         setTimeout(() => URL.revokeObjectURL(url), 0)
       }
-      setBackupSuccessMsg('Sauvegarde téléchargée.')
+      if (isMountedRef.current) setBackupSuccessMsg('Sauvegarde téléchargée.')
     } catch (err) {
       console.error(err)
-      setBackupErrorMsg('Impossible de générer la sauvegarde.')
+      if (isMountedRef.current) setBackupErrorMsg('Impossible de générer la sauvegarde.')
     } finally {
-      setIsSubmittingBackup(false)
+      if (isMountedRef.current) setIsSubmittingBackup(false)
     }
   }
 
@@ -242,6 +248,7 @@ export function ConfigurationView() {
   }
 
   const closeRestoreConfirm = () => {
+    if (!isMountedRef.current) return
     setPendingRestoreFile(null)
     restoreDialogRef.current?.close()
   }
@@ -255,14 +262,20 @@ export function ConfigurationView() {
     setBackupSuccessMsg('')
     try {
       await importDatabase(db, file)
-      setBackupSuccessMsg('Données restaurées avec succès.')
+      if (isMountedRef.current) setBackupSuccessMsg('Données restaurées avec succès.')
+      // Hors de la garde de montage, volontairement : la base vient d'être
+      // remplacée sur disque. Si l'utilisateur quitte l'onglet Configuration
+      // pendant l'import, l'application tournerait sur des données périmées
+      // sans jamais recharger — le rechargement doit survivre au démontage.
       setTimeout(() => {
         window.location.reload()
       }, BACKUP_RESTORE_RELOAD_DELAY_MS)
     } catch (err) {
       console.error(err)
-      setBackupErrorMsg(err.message)
-      setIsSubmittingBackup(false)
+      if (isMountedRef.current) {
+        setBackupErrorMsg(err.message)
+        setIsSubmittingBackup(false)
+      }
     } finally {
       closeRestoreConfirm()
     }
@@ -304,6 +317,7 @@ export function ConfigurationView() {
         <form
           className="configuration-view__form"
           aria-label="Créer une journée type"
+          aria-busy={isSubmittingTemplate ? 'true' : undefined}
           onSubmit={createDayTemplate}
         >
           <input
@@ -360,6 +374,7 @@ export function ConfigurationView() {
           <form
             className="configuration-view__form configuration-view__form--block"
             aria-label="Ajouter une plage horaire"
+            aria-busy={isSubmittingBlock ? 'true' : undefined}
             onSubmit={addTimeBlock}
           >
             <label className="configuration-view__field">
@@ -419,7 +434,10 @@ export function ConfigurationView() {
           {backupErrorMsg || backupSuccessMsg}
         </div>
 
-        <div className="configuration-view__backup-actions">
+        <div
+          className="configuration-view__backup-actions"
+          aria-busy={isSubmittingBackup ? 'true' : undefined}
+        >
           <button
             type="button"
             className="configuration-view__submit"

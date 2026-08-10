@@ -13,7 +13,7 @@
 
 .app__title {
   margin: 0;
-  font-size: 24px;
+  font-size: 1.5rem;
   font-weight: var(--font-weight-bold);
   color: var(--color-text-primary);
 }
@@ -21,15 +21,60 @@
 .app__nav {
   display: flex;
   gap: var(--spacing-sm);
-  margin-top: var(--spacing-sm);
+  /* Les outlines ne font pas partie du débordement défilable (CSS Overflow 3) :
+     avec un bandeau haut d'exactement 44px et des boutons de 44px, l'anneau de
+     `:focus-visible` (outline 2px + outline-offset 2px) tombait entièrement
+     hors de la zone de défilement et était rogné. Vérifié au pixel sur
+     Chromium, Firefox et WebKit : 0 rangée d'anneau visible avant ce padding,
+     4 de chaque côté après. Les marges négatives compensent exactement le
+     padding, la position visuelle des onglets est donc inchangée. */
+  margin: calc(var(--spacing-sm) - 4px) -4px -4px;
+  padding: 4px;
+  /* À 390px de large, les 4 onglets dépassent le viewport (débordement
+     constaté en Story 5.5, cf. deferred-work.md). Sans ce défilement scopé au
+     bandeau, c'est toute la page qui héritait du débordement horizontal —
+     ici seule la barre d'onglets défile, à taille et hitbox inchangées. */
+  overflow-x: auto;
+  /* Le bandeau ne fait que 44px de haut (hauteur d'une hitbox NFR5) : sur les
+     plateformes à barres de défilement persistantes (Windows, Linux, macOS
+     « Toujours afficher »), une barre native y consomme ~15px et rogne la
+     cible tactile en plus d'ajouter un trait gris permanent sous les onglets.
+     Le défilement lui-même reste accessible au doigt et à la molette : seule
+     la barre est masquée, pas le débordement (vérifié : hauteur utile du
+     bandeau inchangée à 44px, offsetHeight === clientHeight). */
+  scrollbar-width: none;
+  /* Décale les positions d'accroche par rapport aux bords du bandeau : un
+     onglet aimanté s'aligne à --spacing-md du bord au lieu d'être au ras, ce
+     qui laisse deviner l'onglet resté hors champ. Effet mesuré à 320px
+     (accroche à 97px au lieu de 113px). À 390px la plage défilable (50px) est
+     plus courte que l'écart entre deux onglets : toutes les accroches
+     intermédiaires sont écrêtées aux bornes et la propriété n'y change alors
+     rien — elle sert les écrans plus étroits et un futur 5e onglet. */
+  scroll-padding-inline: var(--spacing-md);
+  /* « proximity » et non « mandatory » : les onglets s'alignent proprement
+     quand le doigt est relâché près d'une position d'accroche, sans jamais
+     empêcher un défilement libre ni ré-aimanter la vue à contretemps.
+     Vérifié en navigateur réel : un défilement à 20px retombe sur 0, à 45px
+     sur 50 (la borne). N'entrave pas le défilement déclenché par le focus
+     clavier (comportement identique mesuré avec `scroll-snap-type: none`). */
+  scroll-snap-type: inline proximity;
+}
+
+/* WebKit/Blink ignorent `scrollbar-width` sur les versions encore répandues
+   sur iOS et Android — le pseudo-élément reste nécessaire pour couvrir les
+   navigateurs mobiles ciblés par la NFR2. */
+.app__nav::-webkit-scrollbar {
+  display: none;
 }
 
 .app__nav-button {
+  flex-shrink: 0;
+  scroll-snap-align: start;
   border: none;
   border-radius: var(--radius-full);
   padding: 0 var(--spacing-md);
   min-height: 44px;
-  font-size: 14px;
+  font-size: 0.875rem;
   color: var(--color-text-secondary);
   background: var(--color-muted);
   cursor: pointer;
@@ -76,7 +121,7 @@
 
 .app__db-error-title {
   margin: 0;
-  font-size: 20px;
+  font-size: 1.25rem;
   font-weight: var(--font-weight-bold);
   color: var(--color-text-primary);
 }
@@ -96,7 +141,7 @@
   border-radius: var(--radius-full);
   padding: 0 var(--spacing-lg);
   min-height: 44px;
-  font-size: 14px;
+  font-size: 0.875rem;
   color: var(--color-surface);
   background: var(--color-accent);
   cursor: pointer;

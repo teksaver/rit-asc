@@ -4,6 +4,7 @@ stepsCompleted:
   - step-02-design-epics
   - step-03-create-stories
   - merge-historique-2026-07-28
+  - resync-sprint-status-2026-08-07
 inputDocuments:
   - _bmad-output/planning-artifacts/prds/prd-RouteIn-2026-07-02/prd.md
   - _bmad-output/planning-artifacts/architecture/architecture-RouteIn-2026-07-02/ARCHITECTURE-SPINE.md
@@ -13,10 +14,12 @@ mergedFrom:
   - _bmad-output/planning-artifacts/epics/epic-a-fondations-planification.md (numérotation A/B absorbée, voir Annexe A)
   - _bmad-output/implementation-artifacts/*.md (historique réel des stories livrées)
   - _bmad-output/implementation-artifacts/sprint-status.yaml
-lastReconciled: 2026-07-28
+lastReconciled: 2026-08-07
 ---
 
 # RouteIn — Epics & Stories
+
+> **Resynchronisé le 2026-08-07** avec `sprint-status.yaml` et les fichiers de story dédiés, suite à la vérification de préparation à l'implémentation du même jour. Statuts corrigés : Stories 4.3, 4.4, 4.7, 5.1, 5.2 → `[DONE]` (le document n'avait pas été mis à jour à leur clôture réelle). Annexes B et C.5 nettoyées des écarts déjà résolus. Deux nouvelles stories créées (4.8, 4.9) pour les gaps NFR8/NFR2, connus depuis le rapport du 2026-07-28 mais jamais dotés d'une story.
 
 ## Requirements Inventory
 
@@ -86,10 +89,10 @@ As a Utilisateur, I want créer des « Journées types » (ex: Télétravail) co
 *Fichiers : `ConfigurationView.jsx`, tables Dexie `dayTemplates` / `timeBlocks` / `categories` (db v4).*
 > ⚠️ **Déprécié partiellement :** la **création** est livrée ; la **gestion** (modification / suppression de modèles et de plages) est explicitement différée (`deferred-work.md`) et reprise par la **Story 6.1**.
 
-**Story 2.2 : Planification d'une Semaine et Duplication** `[DONE — ÉVOLUE VERS 5.3]`
+**Story 2.2 : Planification d'une Semaine et Duplication** `[DONE — ÉVOLUE VERS 5.4]`
 As a Utilisateur, I want assigner mes « Journées types » à des dates du calendrier, So that ma semaine se structure sans effort.
 *Fichiers : `PlanningView.jsx`, table `plannedDays` (db v5, index unique `&date` en v7 — AD-5, AD-7).*
-> ⚠️ **Déprécié partiellement :** l'assignation est livrée. La **Story 5.3** en reprend le périmètre depuis la vue Semaine, et retire l'onglet « Planification » dédié.
+> ⚠️ **Déprécié partiellement :** l'assignation est livrée. La **Story 5.4** en reprend le périmètre depuis la vue Semaine, et retire l'onglet « Planification » dédié.
 
 **Story 2.3 : Vue Aujourd'hui et Peuplement Initial (Onboarding)** `[DONE]`
 As a Nouvel Utilisateur, I want voir une journée type immédiatement à l'ouverture de l'application, So that je comprends l'outil sans configuration préalable.
@@ -139,15 +142,15 @@ As a Utilisateur, I want qu'on me propose quoi faire dans une plage horaire creu
 *Fichiers : `services/suggestionEngine.js`, `constants/priority.js`.*
 > ⚠️ Un finding de revue reste **non tranché** : « Condition d'affichage du bouton — divergence spec vs BDD » (`deferred-work.md`, 2026-07-08).
 
-**Story 4.3 : Sécurité et Sauvegarde (Import/Export JSON)** `[IN-PROGRESS]`
+**Story 4.3 : Sécurité et Sauvegarde (Import/Export JSON)** `[DONE]`
 As a Utilisateur, I want pouvoir sauvegarder ma base de données locale dans un fichier, et la restaurer, So that je ne perds jamais mon organisation.
 *Fichiers : `services/backupService.js`, section « Sauvegarde & Restauration » de `ConfigurationView.jsx`.*
-> 📌 **Toutes les tâches de la story sont cochées** et le code est en place ; seule la **clôture** (revue + passage à `done`) reste à faire. Branche courante : `epic-4`.
+> 📌 **Clôturée.** Round 2 de revue (Blind Hunter + Edge Case Hunter) traité, patchs appliqués, vérifié manuellement.
 
-**Story 4.4 : Intégration PWA et Hors-ligne** `[BACKLOG]`
+**Story 4.4 : Intégration PWA et Hors-ligne** `[DONE]`
 As a Utilisateur, I want installer l'application sur mon écran d'accueil et l'utiliser sans réseau, So that elle se comporte comme une application native.
-*Couvre PRD §4.1 et §3.7 — `vite-plugin-pwa` (manifest + service worker).*
-> ⚠️ **Non implémentée :** `vite-plugin-pwa` n'est ni installé ni configuré, alors que l'ARCHITECTURE-SPINE l'annonce dans sa Stack. Story non rédigée.
+*Couvre PRD §4.1 et §3.7 — `vite-plugin-pwa` (manifest + service worker). Fichier de story : `4-4-integration-pwa-et-hors-ligne.md`.*
+> 📌 **Livrée.** Round de revue traité (`spec-4-4-corrections-findings-revue.md`).
 
 **Story 4.5 : Récupération d'une Base de Données Corrompue** `[DONE]`
 As a Utilisateur, I want ne jamais rester bloqué sur un écran vide si ma base locale est illisible, So that je peux toujours repartir sur un état sain.
@@ -159,9 +162,12 @@ Build et déploiement automatiques sur GitHub Pages à chaque push sur `main`.
 *Fichier : `.github/workflows/deploy.yml`.*
 > 📌 Implémentée sans fichier de story dédié.
 
-**Story 4.7 : Fiabilisation des Écritures et Robustesse Tactile** `[BACKLOG]`
-Rétro-appliquer l'invariant **AD-7** (garde UI `isBusy` + contrainte d'unicité au schéma) à **tous** les chemins d'écriture existants, et garantir que swipe/drag n'interceptent jamais les clics de base (hitbox 44×44 px, PRD §4.3).
-> ⚠️ **Story transverse non rédigée.** Elle porte sur du code déjà écrit dans les Epics 1 à 4 — le report augmente la dette à chaque nouvelle story.
+**Story 4.7 : Fiabilisation des Écritures et Robustesse Tactile** `[DONE]`
+As a Utilisateur, I want une application robuste qui ne crée jamais de doublons quand je tape vite et dont les gestes tactiles n'interfèrent pas avec mes actions de base, So that je peux utiliser l'application rapidement sans faire d'erreurs.
+*Rétro-applique l'invariant **AD-7** (garde UI `isBusy` + contrainte d'unicité au schéma) à tous les chemins d'écriture existants, et garantit que swipe/drag n'interceptent jamais les clics de base (hitbox 44×44 px, PRD §4.3). Fichier de story : `4-7-fiabilisation-des-ecritures.md`.*
+> 📌 **Livrée.** Round 2 de revue adversariale (Blind Hunter + Edge Case Hunter) traité, 177 tests passent, oxlint clean.
+
+
 
 > **Rétrospective Epic 4 :** non réalisée.
 
@@ -174,7 +180,7 @@ Rétro-appliquer l'invariant **AD-7** (garde UI `isBusy` + contrainte d'unicité
 Faire de la vue Semaine le véritable poste de pilotage de la planification hebdomadaire : vision long terme sans jamais perdre le Dépôt de vue. **Niveau 1 — Critique** : ces deux manques empêchent aujourd'hui la session de planification du dimanche soir, qui est la promesse principale de l'outil.
 *Couvre PRD §3.6 (navigation temporelle + accès au dépôt). Remplace l'« Epic A » (voir Annexe A).*
 
-**Story 5.1 : Navigation Temporelle S+4 (Issue #4)** `[READY-FOR-DEV]`
+**Story 5.1 : Navigation Temporelle S+4 (Issue #4)** `[DONE]`
 As a Utilisateur, I want naviguer dans le futur (jusqu'à 4 semaines) sur ma vue Semaine, So that je peux préparer mon planning mensuel.
 
 **Acceptance Criteria :**
@@ -188,8 +194,10 @@ As a Utilisateur, I want naviguer dans le futur (jusqu'à 4 semaines) sur ma vue
 > ✅ **Conflit AD-2 résolu le 2026-07-28.** Le libellé initial du critère (« la base locale génère les jours à la volée ») contredisait l'invariant AD-2. La navigation est désormais spécifiée comme purement calculatoire : elle n'écrit jamais en base. Cette résolution était déjà portée par le fichier de story `5-1-navigation-temporelle-s-4.md` (section *Architecture Compliance*), mais pas par l'epic — c'est le décalage qui est corrigé ici.
 >
 > ✅ **Borne passée tranchée le 2026-07-28 :** la navigation s'arrête à la **semaine courante**. Motif : l'outil repose sur l'amnésie bienveillante — il ne confronte jamais l'utilisateur à ses semaines écoulées et à ce qui n'y a pas été fait. Aucune des quatre issues ne demande d'accès au passé ; l'Issue #4 ne parle que de « programmer sur le mois » à venir. Décision réversible si un retour utilisateur l'exige.
+>
+> 📌 **Clôturée le 2026-08-07** (rounds 1+2 de revue traités, focus a11y/`TaskListItem`/`useTodayISO`).
 
-**Story 5.2 : Affichage du Dépôt sur la Vue Semaine (Issue #5)** `[BACKLOG]`
+**Story 5.2 : Affichage du Dépôt sur la Vue Semaine (Issue #5)** `[DONE]`
 As a Utilisateur, I want garder un œil sur mon Dépôt pendant que je planifie sur la Semaine, So that je glisse-dépose sans changer d'écran.
 
 **Acceptance Criteria :**
@@ -197,7 +205,18 @@ As a Utilisateur, I want garder un œil sur mon Dépôt pendant que je planifie 
 - Le glisser-déposer d'une tâche du Dépôt vers un jour de la semaine sauvegarde l'affectation (`plannedDayId`).
 - L'interface est responsive : côte-à-côte sur desktop, tiroir sur mobile.
 
-**Story 5.3 : Assignation d'une Journée Type depuis la Vue Semaine** `[BACKLOG]`
+> 📌 **Clôturée le 2026-08-07.** **Gap NFR2 assumé** (décision Sylvain) : la vérification tactile réelle multi-navigateurs/appareils reste en attente — voir Story 4.9 (créée le 2026-08-07) et l'action item correspondant dans `sprint-status.yaml`.
+
+**Story 5.3 : Chore — Assainissement des états de soumission et erreurs UI** `[BACKLOG]`
+As a Développeur, I want assainir la gestion des états asynchrones (`isSubmitting`) et des erreurs dans la Vue Semaine et la Configuration, So that l'interface ne se bloque pas et reste accessible, préparant une base saine pour l'assignation de journées types.
+
+**Acceptance Criteria :**
+- Les verrous `isSubmitting` dans `WeekView` et `ConfigurationView` sont scopés localement (au bloc ou au modèle ciblé) et non plus sur tout le composant.
+- Les blocs `try/catch/finally` asynchrones vérifient que le composant est toujours monté avant de mettre à jour le state.
+- Ajout d'attributs `aria-busy="true"` sur les éléments verrouillés pendant une sauvegarde.
+- Une erreur Dexie dans `WeekView` ne verrouille pas l'interface de façon permanente (message d'erreur effaçable ou temporaire).
+
+**Story 5.4 : Assignation d'une Journée Type depuis la Vue Semaine** `[BACKLOG]`
 As a Utilisateur, I want assigner une Journée Type à une date directement depuis la vue Semaine, So that je structure mon mois sans changer d'écran.
 
 **Acceptance Criteria :**
@@ -207,6 +226,26 @@ As a Utilisateur, I want assigner une Journée Type à une date directement depu
 - Aucune fonctionnalité de `PlanningView.jsx` n'est perdue au passage — la duplication de semaine notamment reste accessible.
 
 > 📌 **Anciennement Story 6.2, déplacée dans l'Epic 5 le 2026-07-28** (décision produit). Le mécanisme d'assignation est déjà livré par la Story 2.2 (`PlanningView.jsx`) ; le delta réel est son exposition depuis la vue Semaine, ce qui en fait une dépendance stricte de l'Epic 5. Le déplacement résout du même coup l'écart d'architecture de l'information : un 5ᵉ onglet existait dans le code sans exister dans l'UX.
+
+**Story 5.5 : Accessibilité Visuelle (Contrastes & Dynamic Type)** `[READY-FOR-DEV]`
+As a Utilisateur, I want que les textes restent lisibles quels que soient mes réglages de contraste ou de taille de police, So that l'application reste utilisable si ma vue se fatigue ou si j'ajuste l'affichage de mon téléphone.
+
+**Acceptance Criteria :**
+- **Given** les feuilles de style de l'application **Then** les couleurs de texte respectent un ratio de contraste conforme WCAG AA sur leurs fonds respectifs (PRD §4.3).
+- **Given** un réglage de taille de police système modifié (Dynamic Type / zoom navigateur) **When** l'utilisateur l'augmente **Then** le texte de l'application s'agrandit en conséquence, sans rupture de mise en page ni troncature.
+- Les tailles de police sont exprimées en unités relatives (`rem`/`em`), pas en `px` fixes, pour hériter du réglage système.
+
+> 📌 **Story créée le 2026-08-07** (d'abord en 4.8 puis déplacée en 5.5 suite décision produit). Gap identifié dès le rapport du 2026-07-28 (`sprint-status.yaml`, COV-3 : 158 valeurs `px` / 0 `rem` dans les CSS). Couvre PRD §4.3 et `EXPERIENCE.md` §7 (Accessibility Floor).
+
+**Story 5.6 : Validation de la Compatibilité Multi-Navigateurs et Écrans** `[BACKLOG]`
+As a Utilisateur, I want que l'application fonctionne de manière fiable quel que soit mon navigateur ou la taille de mon écran, So that je peux l'utiliser aussi bien sur mon téléphone que sur mon ordinateur sans mauvaise surprise.
+
+**Acceptance Criteria :**
+- **Given** l'application **When** elle est ouverte sur Chrome, Safari, Firefox et Edge **Then** les fonctionnalités cœur (saisie, planification, drag & drop, swipe) se comportent de manière identique (PRD §4.1).
+- **Given** l'application **When** elle est ouverte sur mobile, tablette et bureau **Then** la mise en page s'adapte sans perte de fonctionnalité, conformément au runbook `runbook-verification-navigateur-mobile.md`.
+- Les interactions tactiles avancées (drag & drop, swipe) sont vérifiées sur au moins un navigateur mobile réel, pas seulement `jsdom` (limite documentée dans `project-context.md`).
+
+> 📌 **Story créée le 2026-08-07** (d'abord en 4.9 puis déplacée en 5.6 suite décision produit). Gap identifié dès le rapport du 2026-07-28 (`sprint-status.yaml`, COV-2). La Story 5.2 a été clôturée avec ce gap explicitement assumé (décision Sylvain) — cette story en assure le traitement rétroactif.
 
 ---
 
@@ -224,6 +263,9 @@ As a Utilisateur, I want pouvoir **modifier et supprimer** mes Journées Types e
 - **Given** la vue Configuration **When** je modifie ou supprime un modèle / une plage **Then** le changement s'enregistre localement.
 - La suppression d'un modèle ou d'une plage ne laisse **aucune tâche orpheline** (`plannedDayId` / `timeBlockId` pointant vers une entité disparue).
 - Une confirmation explicite est demandée avant toute suppression destructive.
+- **Given** une tâche rattachée à un `PlannedDay` **When** elle est visible dans une vue **Then** cette vue lui offre un chemin de retrait (retour au Dépôt ou réaffectation à une plage), **y compris lorsque son `timeBlockId` est `null`** — un `timeBlockId` absent est un état valide et délibéré, pas une référence morte.
+
+> 📌 **AC d'accessibilité du retrait ajoutée le 2026-08-10** (checkpoint review de la PR #9). Les ACs précédentes couvraient l'**intégrité référentielle** — aucun `plannedDayId`/`timeBlockId` pointant vers une ligne disparue — mais pas l'**accessibilité des actions**. Cas découvert : une tâche affectée à un jour sans plage horaire, via l'option « Jour entier » ou une dépose sur le jour (toutes deux livrées par la Story 5.2), s'affiche sous « Tâches sans plage horaire » mais n'offre ni bouton « Retirer », ni swipe, ni sélecteur ; seul le glisser-déposer l'en sort, et seulement depuis la Vue Aujourd'hui, le jour même. Une passe de réparation des références mortes ne l'aurait pas vue : la référence est valide. Constat détaillé dans `deferred-work.md` (section du 2026-08-10) ; le correctif — rendre la grille de la semaine interactive, ou retirer les deux entrées au niveau jour — reste une décision produit.
 
 > 📌 **Périmètre recadré lors de la fusion du 2026-07-28.** La rédaction initiale (« créer des modèles nommés avec des plages horaires ») était **déjà entièrement livrée par la Story 2.1**. Seule la partie *gestion* (modification/suppression), explicitement différée en Epic 2, reste à faire. Elle recoupe l'action item ouvert de la rétro Epic 3 sur les orphelins `plannedDayId`.
 
@@ -303,23 +345,27 @@ Prises après relecture des Issues #4 à #7 **à la source** (`github.com/teksav
 | | |
 | --- | --- |
 | **Constat** | L'application exposait **5 onglets** alors que `EXPERIENCE.md` §2 en spécifie 4. L'onglet « Planification » (`PlanningView.jsx`, Story 2.2) n'existait dans aucun document UX, et l'ex-Story 6.2 s'apprêtait à en dupliquer la fonction depuis la vue Semaine. |
-| **Décision** | La vue Semaine absorbe l'assignation des Journées Types. L'onglet « Planification » est retiré. Ex-Story 6.2 → **Story 5.3**, déplacée dans l'Epic 5 dont elle dépend entièrement. |
-| **Effets** | Retour à 4 onglets conformes à l'UX. Un seul chemin pour l'assignation. La Story 2.2 est marquée « évolue vers 5.3 ». |
+| **Décision** | La vue Semaine absorbe l'assignation des Journées Types. L'onglet « Planification » est retiré. Ex-Story 6.2 → **Story 5.4**, déplacée dans l'Epic 5 dont elle dépend entièrement. |
+| **Effets** | Retour à 4 onglets conformes à l'UX. Un seul chemin pour l'assignation. La Story 2.2 est marquée « évolue vers 5.4 ». |
 
 ### C.4 — Correspondance de renumérotation
 
 | Ancienne référence | Nouvelle référence |
 | --- | --- |
-| Story 6.2 — Assignation d'une Journée Type depuis la Vue Semaine | **Story 5.3** |
+| Story 6.2 — Assignation d'une Journée Type depuis la Vue Semaine | **Story 5.4** |
 | Story 6.3 — Routines par Instanciation | **Story 6.2** (redéfinie : routines attachées aux Journées Types) |
 | Story 7.1 — Lisibilité des Niveaux de Priorité | *Abandonnée* |
 | Story 7.2 — Swipe-to-edit et Enrichissement Rapide | *Abandonnée* |
 
 ### C.5 — Reste ouvert
 
-- **Densité adaptative** (`DESIGN.md` §4, « vue Aérée / Dense ») : exigence UX orpheline, absente du PRD, du SPEC et de toute epic. L'Epic 7 ayant disparu, elle n'a plus de rattachement possible. À créer comme story autonome ou à retirer de `DESIGN.md`.
-- **Borne de navigation vers le passé** (Story 5.1) : non décidée.
-- **Sort d'un clone de Routine non coché** (Story 6.2) : saut de cycle ou disparition silencieuse ?
+*Mise à jour du 2026-08-07 : les 3 points listés ici le 2026-07-28 étaient en réalité déjà tranchés ailleurs dans ce document, le jour même — cette section n'avait simplement pas été mise à jour en conséquence. Corrigé suite à la vérification de préparation à l'implémentation.*
+
+- ~~Densité adaptative~~ — **Résolu.** Retirée de `DESIGN.md` §4 le 2026-07-28 ; abandonnée plutôt que planifiée (un réglage supplémentaire irait contre la promesse de décharge mentale).
+- ~~Borne de navigation vers le passé~~ — **Résolu.** Tranché dans la Story 5.1 : navigation bornée à la semaine courante, jamais d'accès au passé.
+- ~~Sort d'un clone de Routine non coché~~ — **Résolu.** Tranché dans la Story 6.2 : disparition silencieuse, sans saut de cycle.
+
+**Point réellement ouvert (identifié le 2026-08-07) :** aucune story ne couvrait NFR8 (accessibilité visuelle — contrastes, Dynamic Type, PRD §4.3) ni NFR2 (compatibilité multi-navigateurs/écrans, PRD §4.1) — gaps signalés dès le rapport de readiness du 2026-07-28 (`sprint-status.yaml`, COV-2/COV-3) et restés sans story pendant 10 jours. Couverts désormais par les Stories 4.8 et 4.9 (Epic 4).
 
 Les critères d'acceptation formulés dans les stories A.1 et A.2 (responsive desktop/mobile, contrôles de navigation explicites, formatage générique des listes) ont été **reportés intégralement** dans les Stories 5.1 et 5.2 ci-dessus.
 
@@ -334,6 +380,6 @@ Sources : `deferred-work.md` et `sprint-status.yaml` (action items ouverts).
 | Orphelins `plannedDayId` après suppression d'un `PlannedDay` | Story 2.2, relevé en revue 3.2 et 4.1 | Tâches invisibles du Dépôt **et** de la vue Semaine — perte fonctionnelle silencieuse. Devait être traité avant 4.1. → couvert par **6.1** |
 | Confusion visuelle case « terminer » / cases de checklist | Test manuel Epic 1 (2026-07-04) | Tâches marquées `completed` par erreur, sans annulation possible ni vue « terminées ». → **non couvert** |
 | Aucune Error Boundary sur les rejets `useLiveQuery` | Systémique, relevé en revue 4.1 | Écran de chargement bloqué indéfiniment si IndexedDB échoue. → partiellement couvert par **4.5** |
-| `vite-plugin-pwa` absent | ARCHITECTURE-SPINE « Deferred » | L'application n'est ni installable ni utilisable hors-ligne, contrairement à PRD §3.7 et §4.1. → **4.4** |
-| Garde `isBusy` + contrainte d'unicité non généralisées (AD-7) | Systémique, Epics 1 à 4 | Doublons possibles sur les chemins d'écriture antérieurs. → **4.7** |
+| ~~`vite-plugin-pwa` absent~~ | ARCHITECTURE-SPINE « Deferred » | **Résolu.** Livré par la Story 4.4 (`[DONE]`, mise à jour 2026-08-07). |
+| ~~Garde `isBusy` + contrainte d'unicité non généralisées (AD-7)~~ | Systémique, Epics 1 à 4 | **Résolu.** Livré par la Story 4.7 (`[DONE]`, 177 tests, mise à jour 2026-08-07). |
 | Condition d'affichage du Bouton Magique (spec vs BDD) | Revue 4.2 (2026-07-08) | Divergence non arbitrée. → **non couvert** |

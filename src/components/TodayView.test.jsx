@@ -65,10 +65,7 @@ describe('TodayView', () => {
     render(<TodayView />)
 
     expect(await screen.findByText(/aucune journée.*planifiée/i)).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /planification/i })).toHaveAttribute(
-      'href',
-      '#/planification',
-    )
+    expect(screen.getByRole('link', { name: /semaine/i })).toHaveAttribute('href', '#/semaine')
 
     const dayTemplates = await db.dayTemplates.toArray()
     expect(dayTemplates).toHaveLength(1)

@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { ProgressiveInput } from './components/ProgressiveInput'
 import { TaskList } from './components/TaskList'
 import { ConfigurationView } from './components/ConfigurationView'
-import { PlanningView } from './components/PlanningView'
 import { TodayView } from './components/TodayView'
 import { WeekView } from './components/WeekView'
 import { db, resetDatabase } from './db'
@@ -32,7 +31,6 @@ const BLOCKED_NOTICE_DELAY_MS = 1500
 
 function viewFromHash(hash) {
   if (hash === '#/configuration') return 'configuration'
-  if (hash === '#/planification') return 'planification'
   if (hash === '#/semaine') return 'semaine'
   if (hash === '#/depot') return 'depot'
   if (hash === '#/' || hash === '#' || hash === '') return 'aujourdhui'
@@ -125,7 +123,6 @@ function App() {
     const hashByView = {
       depot: '#/depot',
       configuration: '#/configuration',
-      planification: '#/planification',
       semaine: '#/semaine',
       aujourdhui: '#/',
     }
@@ -139,7 +136,6 @@ function App() {
     aujourdhui: "Aujourd'hui",
     depot: 'Dépôt',
     configuration: 'Configuration',
-    planification: 'Planification',
     semaine: 'Semaine',
     introuvable: 'Page introuvable',
   }
@@ -189,7 +185,21 @@ function App() {
     <div className="app">
       <header className="app__header">
         <h1 className="app__title">{titlesByView[view]}</h1>
-        <nav className="app__nav" aria-label="Navigation principale">
+        <nav
+          className="app__nav"
+          aria-label="Navigation principale"
+          // Depuis que le bandeau défile horizontalement (Story 5.6, App.css),
+          // le navigateur n'amène pas toujours de lui-même l'onglet focalisé
+          // dans le champ visible : mesuré à 390px sur Chromium, Firefox et
+          // WebKit, tabuler jusqu'au dernier onglet le laissait ~46px hors du
+          // bandeau, donc un utilisateur au clavier perdait de vue sa cible.
+          // `onFocus` de React repose sur `focusin`, qui remonte : un seul
+          // gestionnaire sur le bandeau suffit pour les quatre boutons.
+          onFocus={(event) => {
+            // Optionnel : jsdom n'implémente pas scrollIntoView.
+            event.target.scrollIntoView?.({ inline: 'nearest', block: 'nearest' })
+          }}
+        >
           <button
             type="button"
             className={cx('app__nav-button', view === 'aujourdhui' && 'app__nav-button--active')}
@@ -222,14 +232,6 @@ function App() {
           >
             Configuration
           </button>
-          <button
-            type="button"
-            className={cx('app__nav-button', view === 'planification' && 'app__nav-button--active')}
-            aria-current={view === 'planification' ? 'page' : undefined}
-            onClick={() => navigate('planification')}
-          >
-            Planification
-          </button>
         </nav>
       </header>
       <main className="app__main">
@@ -242,7 +244,6 @@ function App() {
           </>
         )}
         {view === 'configuration' && <ConfigurationView />}
-        {view === 'planification' && <PlanningView />}
         {view === 'introuvable' && (
           <div className="app__not-found">
             <p>Cette page n'existe pas.</p>

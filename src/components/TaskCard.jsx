@@ -69,7 +69,13 @@ export function TaskCard({
   const longPressExcursionRef = useRef(0)
 
   const isCompleted = task.status === 'completed'
+  // Deux notions distinctes : « affectée à une plage précise » (timeBlockId
+  // non nul, pilote le <select> de réaffectation) et « retirable » (plannedDayId
+  // réel, pilote le bouton Retirer et le swipe). Une tâche « Jour entier » a un
+  // plannedDayId mais pas de timeBlockId : isAssignedToBlock est donc faux, mais
+  // elle reste retirable (Story 6.1).
   const isAssignedToBlock = Boolean(task.timeBlockId)
+  const isRemovable = Boolean(task.plannedDayId) && task.plannedDayId !== UNASSIGNED_PLANNED_DAY_ID
   const isInDepot =
     !isCompleted && !isAssignedToBlock && (!task.plannedDayId || task.plannedDayId === UNASSIGNED_PLANNED_DAY_ID)
 
@@ -241,7 +247,7 @@ export function TaskCard({
       } else if (deltaX <= -SWIPE_OPEN_THRESHOLD) {
         if (isEnrichmentOpen) {
           setIsEnrichmentOpen(false)
-        } else if (isAssignedToBlock && onUnassign && !disabled) {
+        } else if (isRemovable && onUnassign && !disabled) {
           // `disabled` revérifié au relâchement, comme le fait déjà endDrag :
           // le verrou d'écriture peut s'engager pendant le geste, et une
           // désaffectation par balayage passerait sinon au travers.
@@ -360,66 +366,64 @@ export function TaskCard({
 
       {isEnrichmentOpen && <TaskEnrichment task={task} />}
 
-      {isAssignedToBlock && onUnassign && (
+      {((isRemovable && onUnassign) || (!isAssignedToBlock && assignOptions?.length > 0)) && (
         <div
           className="task-card__footer"
           onPointerDown={(event) => event.stopPropagation()}
           onPointerUp={(event) => event.stopPropagation()}
         >
-          <button
-            type="button"
-            className="task-card__unassign-button"
-            aria-disabled={disabled ? 'true' : undefined}
-            onClick={(event) => {
-              event.stopPropagation()
-              if (disabled) return
-              onUnassign(task.id)
-            }}
-          >
-            Retirer
-          </button>
-        </div>
-      )}
+          {isRemovable && onUnassign && (
+            <button
+              type="button"
+              className="task-card__unassign-button"
+              aria-disabled={disabled ? 'true' : undefined}
+              onClick={(event) => {
+                event.stopPropagation()
+                if (disabled) return
+                onUnassign(task.id)
+              }}
+            >
+              Retirer
+            </button>
+          )}
 
-      {!isAssignedToBlock && assignOptions?.length > 0 && (
-        <div
-          className="task-card__footer"
-          onPointerDown={(event) => event.stopPropagation()}
-          onPointerUp={(event) => event.stopPropagation()}
-        >
-          <label className="task-card__assign-label" htmlFor={`task-card__assign-select-${task.id}`}>
-            Affecter à
-          </label>
-          <select
-            id={`task-card__assign-select-${task.id}`}
-            className="task-card__assign-select"
-            defaultValue=""
-            // `aria-disabled` et non `disabled` : un contrôle réellement
-            // désactivé sort de l'arbre d'accessibilité, et le navigateur
-            // renvoie le focus au <body> — or c'est précisément ce contrôle que
-            // l'utilisateur vient d'actionner. Il reste donc focusable, et ce
-            // sont les handlers qui refusent l'action pendant l'écriture.
-            aria-disabled={disabled ? 'true' : undefined}
-            onChange={(event) => {
-              const blockId = event.target.value
-              if (!disabled && blockId) onAssign?.(task.id, blockId)
-              // Repoussé après le tour courant pour laisser le lecteur d'écran
-              // annoncer la sélection avant qu'elle ne revienne au placeholder.
-              const selectEl = event.target
-              setTimeout(() => {
-                selectEl.value = ''
-              }, 0)
-            }}
-          >
-            <option value="" disabled>
-              Choisir une plage…
-            </option>
-            {assignOptions.map((option) => (
-              <option key={option.id} value={option.id}>
-                {option.label}
-              </option>
-            ))}
-          </select>
+          {!isAssignedToBlock && assignOptions?.length > 0 && (
+            <>
+              <label className="task-card__assign-label" htmlFor={`task-card__assign-select-${task.id}`}>
+                Affecter à
+              </label>
+              <select
+                id={`task-card__assign-select-${task.id}`}
+                className="task-card__assign-select"
+                defaultValue=""
+                // `aria-disabled` et non `disabled` : un contrôle réellement
+                // désactivé sort de l'arbre d'accessibilité, et le navigateur
+                // renvoie le focus au <body> — or c'est précisément ce contrôle que
+                // l'utilisateur vient d'actionner. Il reste donc focusable, et ce
+                // sont les handlers qui refusent l'action pendant l'écriture.
+                aria-disabled={disabled ? 'true' : undefined}
+                onChange={(event) => {
+                  const blockId = event.target.value
+                  if (!disabled && blockId) onAssign?.(task.id, blockId)
+                  // Repoussé après le tour courant pour laisser le lecteur d'écran
+                  // annoncer la sélection avant qu'elle ne revienne au placeholder.
+                  const selectEl = event.target
+                  setTimeout(() => {
+                    selectEl.value = ''
+                  }, 0)
+                }}
+              >
+                <option value="" disabled>
+                  Choisir une plage…
+                </option>
+                {assignOptions.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
         </div>
       )}
     </li>

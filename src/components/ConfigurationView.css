@@ -70,6 +70,56 @@
   outline-offset: 2px;
 }
 
+.configuration-view__template-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.configuration-view__rename-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-sm);
+  align-items: center;
+}
+
+.configuration-view__item-action {
+  border: none;
+  border-radius: var(--radius-full);
+  padding: 0 var(--spacing-sm);
+  min-height: 44px;
+  font-size: 0.8125rem;
+  color: var(--color-text-secondary);
+  background: transparent;
+  cursor: pointer;
+}
+
+.configuration-view__item-action:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* Un seul jeu de règles pour les deux mécanismes de désactivation visuelle du
+   fichier : `disabled` (formulaires de création, seule instance à la fois,
+   sans risque de perte de focus) et `aria-disabled` (listes d'éléments — un
+   modèle ou une plage parmi d'autres — où `disabled` ferait perdre le focus
+   clavier de l'élément sur lequel l'utilisateur vient de cliquer, précédent
+   WeekView.jsx Story 5.4/5.3 ; la protection contre la double soumission y est
+   alors assurée par les verrous en Ref des handlers, pas par cet attribut).
+   Un seul bloc évite qu'un futur ajustement visuel n'oublie l'un des deux. */
+.configuration-view__item-action[aria-disabled='true'],
+.configuration-view__submit:disabled,
+.configuration-view__submit[aria-disabled='true'],
+.configuration-view__input:disabled,
+.configuration-view__input[aria-disabled='true'],
+.configuration-view__field input:disabled,
+.configuration-view__field input[aria-disabled='true'],
+.configuration-view__field select:disabled,
+.configuration-view__field select[aria-disabled='true'] {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 .configuration-view__form {
   display: flex;
   flex-wrap: wrap;
@@ -93,13 +143,6 @@
   outline: 2px solid var(--color-accent);
   outline-offset: -1px;
   border-color: var(--color-accent);
-}
-
-.configuration-view__input:disabled,
-.configuration-view__field input:disabled,
-.configuration-view__field select:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
 }
 
 .configuration-view__field {
@@ -132,11 +175,6 @@
   min-height: 44px;
 }
 
-.configuration-view__submit:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
 .configuration-view__error {
   color: var(--color-text-primary);
   font-size: 0.8125rem;
@@ -160,6 +198,17 @@
   padding: var(--spacing-sm) var(--spacing-md);
   border-radius: var(--radius-lg);
   animation: configuration-block-enter 0.25s ease-out;
+}
+
+.configuration-view__block-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.configuration-view__block-actions {
+  display: flex;
+  gap: var(--spacing-sm);
 }
 
 @media (prefers-reduced-motion: reduce) {

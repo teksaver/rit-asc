@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { db } from '../db'
+import { db, UNASSIGNED_PLANNED_DAY_ID } from '../db'
 import { useIsMounted } from '../hooks/useIsMounted'
 import { exportBackup, importDatabase, INVALID_FILE_MSG as BACKUP_INVALID_FILE_MSG } from '../services/backupService'
 import './ConfigurationView.css'
@@ -72,6 +72,55 @@ export function ConfigurationView() {
   const hasSubmittedBlockRef = useRef(false)
   const isMountedRef = useIsMounted()
 
+  // Édition/suppression de Journées Types et Plages Horaires (Story 6.1).
+  // Verrous scopés par id (AD-7, précédent `pendingTaskIds` de WeekView.jsx) :
+  // agir sur un élément de la liste ne bloque pas visuellement les autres.
+  const [editingTemplateId, setEditingTemplateId] = useState(null)
+  const [editingTemplateName, setEditingTemplateName] = useState('')
+  // Miroir synchrone de `editingTemplateId`, mis à jour au même instant que le
+  // state (Review finding "Abrupt edit form closure on concurrent save
+  // completion") : `submitRenameTemplate` ne doit refermer/effacer le
+  // formulaire QUE si c'est encore CET id qui est en édition au moment où son
+  // écriture aboutit — sinon la fin (tardive) d'une sauvegarde referme le
+  // formulaire d'un AUTRE élément que l'utilisateur a ouvert entre-temps. Un
+  // ref est nécessaire ici car deux `setState` distincts (id et name) ne
+  // peuvent pas se lire l'un l'autre dans leurs updaters fonctionnels.
+  const editingTemplateIdRef = useRef(null)
+  // Compteur de génération : incrémenté à chaque frappe dans le champ de
+  // renommage (et à l'ouverture/fermeture du formulaire). `submitRenameTemplate`
+  // capture la génération courante à l'envoi et ne referme le formulaire que si
+  // elle n'a pas bougé depuis — sinon une frappe faite APRÈS l'envoi (avant que
+  // l'écriture n'aboutisse) serait silencieusement perdue à la fermeture
+  // automatique (trouvé en revue adversariale du 2026-08-10).
+  const editingTemplateGenerationRef = useRef(0)
+  const [pendingTemplateActionIds, setPendingTemplateActionIds] = useState(() => new Set())
+  const pendingTemplateActionIdsRef = useRef(new Set())
+  const [editingBlockId, setEditingBlockId] = useState(null)
+  const [editingBlockStart, setEditingBlockStart] = useState('')
+  const [editingBlockEnd, setEditingBlockEnd] = useState('')
+  const [editingBlockCategoryId, setEditingBlockCategoryId] = useState('')
+  // Même rôle que `editingTemplateIdRef` ci-dessus, pour les plages horaires.
+  const editingBlockIdRef = useRef(null)
+  // Même rôle que `editingTemplateGenerationRef` ci-dessus, pour les plages horaires.
+  const editingBlockGenerationRef = useRef(0)
+  const [pendingBlockActionIds, setPendingBlockActionIds] = useState(() => new Set())
+  const pendingBlockActionIdsRef = useRef(new Set())
+  // Dialogue de confirmation partagé par les deux suppressions destructives
+  // (modèle ou plage), sur le modèle de `restoreDialogRef` plus bas. Le focus
+  // est restitué au déclencheur à la fermeture, comme `assignDialogRef` dans
+  // WeekView.jsx (Story 5.4) : un contrôle déjà `disabled` au moment du clic
+  // "Annuler"/"Supprimer" ignorerait silencieusement un `.focus()` immédiat.
+  const [pendingDelete, setPendingDelete] = useState(null)
+  const deleteDialogRef = useRef(null)
+  const deleteTriggerRef = useRef(null)
+  // Repli de focus quand le déclencheur ("Supprimer X") a été démonté par la
+  // suppression elle-même — cf. l'effet de restitution du focus plus bas
+  // (Review finding "Zombie Focus on Deletion"). Renseigné au moment de la
+  // demande de suppression avec le titre de section encore présent après coup.
+  const deleteFallbackFocusRef = useRef(null)
+  const templatesHeadingRef = useRef(null)
+  const blocksHeadingRef = useRef(null)
+
   // Same fix as ProgressiveInput/TaskEnrichment: now that these fields are
   // actually disabled during submission, a real browser blurs them the
   // instant that happens, and refocusing directly in the .finally() below is
@@ -89,6 +138,23 @@ export function ConfigurationView() {
       blockStartInputRef.current?.focus()
     }
   }, [isSubmittingBlock])
+
+  useEffect(() => {
+    if (pendingDelete === null && deleteTriggerRef.current) {
+      // Après une confirmation "Annuler", le déclencheur est toujours dans le
+      // DOM : on le refocalise normalement. Après une suppression effective,
+      // en revanche, l'élément de liste qui le portait ("Supprimer X") a été
+      // démonté par le re-rendu — un `.focus()` sur ce nœud détaché ne fait
+      // rien silencieusement, laissant le focus retomber sur <body>. On se
+      // replie alors sur le titre de section, toujours présent.
+      const target = deleteTriggerRef.current.isConnected
+        ? deleteTriggerRef.current
+        : deleteFallbackFocusRef.current
+      target?.focus()
+      deleteTriggerRef.current = null
+      deleteFallbackFocusRef.current = null
+    }
+  }, [pendingDelete])
 
   const dayTemplates = useLiveQuery(() => db.dayTemplates.toArray(), [], [])
   const categories = useLiveQuery(() => db.categories.toArray(), [], [])
@@ -194,6 +260,230 @@ export function ConfigurationView() {
     }
   }
 
+  const startRenameTemplate = (template) => {
+    editingTemplateIdRef.current = template.id
+    editingTemplateGenerationRef.current += 1
+    setEditingTemplateId(template.id)
+    setEditingTemplateName(template.name)
+    setTemplateErrorMsg('')
+  }
+
+  const cancelRenameTemplate = () => {
+    editingTemplateIdRef.current = null
+    editingTemplateGenerationRef.current += 1
+    setEditingTemplateId(null)
+    setEditingTemplateName('')
+  }
+
+  const submitRenameTemplate = async (event, templateId) => {
+    event.preventDefault()
+    if (pendingTemplateActionIdsRef.current.has(templateId)) return
+    const name = editingTemplateName.trim()
+    if (!name) {
+      setTemplateErrorMsg('Le nom de la journée type est requis.')
+      return
+    }
+    // Capturée AVANT l'écriture : si l'utilisateur retape quoi que ce soit
+    // dans ce même champ pendant qu'elle est en vol, `onChange` incrémente ce
+    // compteur (trouvé en revue adversariale du 2026-08-10) — la fermeture
+    // automatique ci-dessous ne doit alors PAS avoir lieu, sous peine
+    // d'effacer une saisie plus récente que celle qui vient d'être envoyée.
+    const generation = editingTemplateGenerationRef.current
+
+    pendingTemplateActionIdsRef.current.add(templateId)
+    setPendingTemplateActionIds(new Set(pendingTemplateActionIdsRef.current))
+    setTemplateErrorMsg('')
+    try {
+      await db.dayTemplates.update(templateId, { name })
+      // Ne referme/efface le formulaire que s'il porte encore sur CET id ET
+      // qu'aucune frappe n'a eu lieu depuis l'envoi : l'utilisateur a pu,
+      // pendant cette écriture, ouvrir l'édition d'un autre modèle, ou
+      // continuer à taper dans celui-ci. Le fermer sur la foi du seul
+      // `isMountedRef` écraserait alors une saisie sans rapport avec cette
+      // sauvegarde, ou plus récente qu'elle.
+      if (
+        isMountedRef.current &&
+        editingTemplateIdRef.current === templateId &&
+        editingTemplateGenerationRef.current === generation
+      ) {
+        editingTemplateIdRef.current = null
+        setEditingTemplateId(null)
+        setEditingTemplateName('')
+      }
+    } catch (err) {
+      console.error(err)
+      if (isMountedRef.current) setTemplateErrorMsg('Impossible de renommer ce modèle de journée.')
+    } finally {
+      pendingTemplateActionIdsRef.current.delete(templateId)
+      if (isMountedRef.current) setPendingTemplateActionIds(new Set(pendingTemplateActionIdsRef.current))
+    }
+  }
+
+  const startEditBlock = (block) => {
+    editingBlockIdRef.current = block.id
+    editingBlockGenerationRef.current += 1
+    setEditingBlockId(block.id)
+    setEditingBlockStart(block.startTime)
+    setEditingBlockEnd(block.endTime)
+    setEditingBlockCategoryId(block.categoryId)
+    setBlockErrorMsg('')
+  }
+
+  const cancelEditBlock = () => {
+    editingBlockIdRef.current = null
+    editingBlockGenerationRef.current += 1
+    setEditingBlockId(null)
+    setEditingBlockStart('')
+    setEditingBlockEnd('')
+    setEditingBlockCategoryId('')
+  }
+
+  const submitEditBlock = async (event, blockId) => {
+    event.preventDefault()
+    if (pendingBlockActionIdsRef.current.has(blockId)) return
+
+    if (!editingBlockStart || !editingBlockEnd || !editingBlockCategoryId) {
+      setBlockErrorMsg('Renseignez une heure de début, une heure de fin et une catégorie.')
+      return
+    }
+
+    const startMinutes = toMinutes(editingBlockStart)
+    const endMinutes = toMinutes(editingBlockEnd)
+
+    if (startMinutes === endMinutes) {
+      setBlockErrorMsg("L'heure de début et l'heure de fin ne peuvent pas être identiques.")
+      return
+    }
+
+    const hasOverlap = timeBlocks.some(
+      (block) =>
+        block.id !== blockId &&
+        blocksOverlap(startMinutes, endMinutes, toMinutes(block.startTime), toMinutes(block.endTime)),
+    )
+    if (hasOverlap) {
+      setBlockErrorMsg('Cette plage horaire chevauche une plage existante.')
+      return
+    }
+
+    // Cf. `submitRenameTemplate` : capturée avant l'écriture pour détecter une
+    // frappe/sélection plus récente dans ce même formulaire.
+    const generation = editingBlockGenerationRef.current
+
+    pendingBlockActionIdsRef.current.add(blockId)
+    setPendingBlockActionIds(new Set(pendingBlockActionIdsRef.current))
+    setBlockErrorMsg('')
+    try {
+      await db.timeBlocks.update(blockId, {
+        startTime: editingBlockStart,
+        endTime: editingBlockEnd,
+        categoryId: editingBlockCategoryId,
+      })
+      // Même garde que `submitRenameTemplate` : ne referme le formulaire que
+      // s'il porte encore sur CETTE plage et qu'aucun champ n'a bougé depuis
+      // l'envoi.
+      if (
+        isMountedRef.current &&
+        editingBlockIdRef.current === blockId &&
+        editingBlockGenerationRef.current === generation
+      ) {
+        editingBlockIdRef.current = null
+        setEditingBlockId(null)
+        setEditingBlockStart('')
+        setEditingBlockEnd('')
+        setEditingBlockCategoryId('')
+      }
+    } catch (err) {
+      console.error(err)
+      if (isMountedRef.current) setBlockErrorMsg('Impossible de modifier cette plage horaire.')
+    } finally {
+      pendingBlockActionIdsRef.current.delete(blockId)
+      if (isMountedRef.current) setPendingBlockActionIds(new Set(pendingBlockActionIdsRef.current))
+    }
+  }
+
+  // Suppression d'une Plage Horaire : les tâches qui y étaient affectées
+  // restent dans leur journée mais perdent leur plage (`timeBlockId: null`).
+  const performDeleteTimeBlock = (blockId) =>
+    db.transaction('rw', db.timeBlocks, db.tasks, async () => {
+      await db.timeBlocks.delete(blockId)
+      await db.tasks.where('timeBlockId').equals(blockId).modify({ timeBlockId: null })
+    })
+
+  // Suppression d'une Journée Type : cascade stricte sur ses plages horaires
+  // et les `PlannedDay` qui l'utilisent, et remise au Dépôt des tâches
+  // affectées à ces journées planifiées (aucun orphelin `plannedDayId`).
+  const performDeleteDayTemplate = (dayTemplateId) =>
+    db.transaction('rw', db.dayTemplates, db.timeBlocks, db.plannedDays, db.tasks, async () => {
+      const plannedDayIds = await db.plannedDays.where('dayTemplateId').equals(dayTemplateId).primaryKeys()
+      await db.dayTemplates.delete(dayTemplateId)
+      await db.timeBlocks.where('dayTemplateId').equals(dayTemplateId).delete()
+      await db.plannedDays.where('dayTemplateId').equals(dayTemplateId).delete()
+      if (plannedDayIds.length > 0) {
+        await db.tasks
+          .where('plannedDayId')
+          .anyOf(plannedDayIds)
+          .modify({ plannedDayId: UNASSIGNED_PLANNED_DAY_ID, timeBlockId: null })
+      }
+    })
+
+  const requestDeleteTemplate = (template, triggerElement) => {
+    // Défense en profondeur : `confirmDelete` revérifie déjà ce verrou, mais
+    // le faire aussi ici évite que cette fonction ne redevienne un point
+    // d'entrée non protégé si un futur appelant oubliait la vérification
+    // faite aujourd'hui par ses seuls boutons appelants.
+    if (pendingTemplateActionIdsRef.current.has(template.id)) return
+    const dialog = deleteDialogRef.current
+    if (!dialog || dialog.open) return
+    dialog.showModal()
+    deleteTriggerRef.current = triggerElement
+    deleteFallbackFocusRef.current = templatesHeadingRef.current
+    setPendingDelete({ kind: 'template', id: template.id, label: template.name })
+  }
+
+  const requestDeleteBlock = (block, triggerElement) => {
+    if (pendingBlockActionIdsRef.current.has(block.id)) return
+    const dialog = deleteDialogRef.current
+    if (!dialog || dialog.open) return
+    dialog.showModal()
+    deleteTriggerRef.current = triggerElement
+    deleteFallbackFocusRef.current = blocksHeadingRef.current
+    setPendingDelete({ kind: 'block', id: block.id, label: `${block.startTime} – ${block.endTime}` })
+  }
+
+  const closeDeleteConfirm = () => {
+    deleteDialogRef.current?.close()
+    if (isMountedRef.current) setPendingDelete(null)
+  }
+
+  const confirmDelete = async () => {
+    if (!pendingDelete) return
+    const { kind, id } = pendingDelete
+    const idsRef = kind === 'template' ? pendingTemplateActionIdsRef : pendingBlockActionIdsRef
+    const setIds = kind === 'template' ? setPendingTemplateActionIds : setPendingBlockActionIds
+    if (idsRef.current.has(id)) return
+
+    idsRef.current.add(id)
+    setIds(new Set(idsRef.current))
+    try {
+      if (kind === 'template') {
+        await performDeleteDayTemplate(id)
+        if (isMountedRef.current && selectedDayTemplateId === id) selectDayTemplate(null)
+      } else {
+        await performDeleteTimeBlock(id)
+      }
+    } catch (err) {
+      console.error(err)
+      if (isMountedRef.current) {
+        if (kind === 'template') setTemplateErrorMsg('Impossible de supprimer ce modèle.')
+        else setBlockErrorMsg('Impossible de supprimer cette plage horaire.')
+      }
+    } finally {
+      idsRef.current.delete(id)
+      if (isMountedRef.current) setIds(new Set(idsRef.current))
+      closeDeleteConfirm()
+    }
+  }
+
   const downloadBackup = async () => {
     if (isSubmittingBackup) return
     setIsSubmittingBackup(true)
@@ -284,7 +574,9 @@ export function ConfigurationView() {
   return (
     <div className="configuration-view">
       <section className="configuration-view__section">
-        <h2 className="configuration-view__heading">Journées types</h2>
+        <h2 className="configuration-view__heading" ref={templatesHeadingRef} tabIndex={-1}>
+          Journées types
+        </h2>
         {templateErrorMsg && (
           <div className="configuration-view__error" role="alert">
             {templateErrorMsg}
@@ -296,22 +588,97 @@ export function ConfigurationView() {
         )}
 
         <ul className="configuration-view__templates" role="listbox" aria-label="Journées types">
-          {dayTemplates.map((template) => (
-            <li key={template.id} role="presentation">
-              <button
-                type="button"
-                role="option"
-                aria-selected={template.id === selectedDayTemplateId}
-                className={cx(
-                  'configuration-view__template',
-                  template.id === selectedDayTemplateId && 'configuration-view__template--selected',
+          {dayTemplates.map((template) => {
+            const isEditingTemplate = editingTemplateId === template.id
+            const isTemplatePending = pendingTemplateActionIds.has(template.id)
+            return (
+              <li key={template.id} role="presentation" className="configuration-view__template-item">
+                {isEditingTemplate ? (
+                  <form
+                    className="configuration-view__rename-form"
+                    aria-label={`Renommer ${template.name}`}
+                    aria-busy={isTemplatePending ? 'true' : undefined}
+                    onSubmit={(event) => submitRenameTemplate(event, template.id)}
+                  >
+                    <input
+                      type="text"
+                      className="configuration-view__input"
+                      aria-label="Nouveau nom de la journée type"
+                      aria-disabled={isTemplatePending ? 'true' : undefined}
+                      value={editingTemplateName}
+                      maxLength={50}
+                      onChange={(event) => {
+                        editingTemplateGenerationRef.current += 1
+                        setEditingTemplateName(event.target.value)
+                      }}
+                    />
+                    <button
+                      type="submit"
+                      className="configuration-view__submit"
+                      aria-disabled={isTemplatePending ? 'true' : undefined}
+                    >
+                      Enregistrer
+                    </button>
+                    <button
+                      type="button"
+                      className="configuration-view__item-action"
+                      aria-disabled={isTemplatePending ? 'true' : undefined}
+                      onClick={() => {
+                        // Annuler ne peut pas interrompre l'écriture déjà en
+                        // vol (Review finding "Illusion of Disabled Forms") :
+                        // masquer le formulaire pendant qu'elle tourne encore
+                        // donnerait l'illusion d'avoir stoppé un renommage qui
+                        // s'appliquera quand même.
+                        if (isTemplatePending) return
+                        cancelRenameTemplate()
+                      }}
+                    >
+                      Annuler
+                    </button>
+                  </form>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={template.id === selectedDayTemplateId}
+                      className={cx(
+                        'configuration-view__template',
+                        template.id === selectedDayTemplateId && 'configuration-view__template--selected',
+                      )}
+                      onClick={() => selectDayTemplate(template.id)}
+                    >
+                      {template.name}
+                    </button>
+                    <button
+                      type="button"
+                      className="configuration-view__item-action"
+                      aria-label={`Modifier ${template.name}`}
+                      aria-disabled={isTemplatePending ? 'true' : undefined}
+                      onClick={() => {
+                        if (isTemplatePending) return
+                        startRenameTemplate(template)
+                      }}
+                    >
+                      Modifier
+                    </button>
+                    <button
+                      type="button"
+                      className="configuration-view__item-action"
+                      aria-label={`Supprimer ${template.name}`}
+                      aria-disabled={isTemplatePending ? 'true' : undefined}
+                      onClick={(event) => {
+                        if (isTemplatePending) return
+                        requestDeleteTemplate(template, event.currentTarget)
+                      }}
+                    >
+                      Supprimer
+                    </button>
+                  </>
                 )}
-                onClick={() => selectDayTemplate(template.id)}
-              >
-                {template.name}
-              </button>
-            </li>
-          ))}
+              </li>
+            )
+          })}
         </ul>
 
         <form
@@ -339,7 +706,9 @@ export function ConfigurationView() {
 
       {selectedDayTemplate && (
         <section className="configuration-view__section">
-          <h3 className="configuration-view__heading">Plages horaires — {selectedDayTemplate.name}</h3>
+          <h3 className="configuration-view__heading" ref={blocksHeadingRef} tabIndex={-1}>
+            Plages horaires — {selectedDayTemplate.name}
+          </h3>
 
           {sortedTimeBlocks.length === 0 && (
             <p className="configuration-view__empty">Aucune plage horaire pour le moment.</p>
@@ -348,18 +717,122 @@ export function ConfigurationView() {
           <ul className="configuration-view__blocks">
             {sortedTimeBlocks.map((block) => {
               const category = categoriesMap[block.categoryId]
+              const isEditingBlock = editingBlockId === block.id
+              const isBlockPending = pendingBlockActionIds.has(block.id)
               return (
                 <li
                   key={block.id}
                   className="configuration-view__block"
-                  style={{ backgroundColor: category?.color ?? 'var(--color-muted)' }}
+                  style={{ backgroundColor: isEditingBlock ? undefined : (category?.color ?? 'var(--color-muted)') }}
                 >
-                  <span className="configuration-view__block-time">
-                    {block.startTime} – {block.endTime}
-                  </span>
-                  <span className="configuration-view__block-category">
-                    {category?.name ?? 'Sans catégorie'}
-                  </span>
+                  {isEditingBlock ? (
+                    <form
+                      className="configuration-view__form configuration-view__form--block"
+                      aria-label={`Modifier la plage ${block.startTime} – ${block.endTime}`}
+                      aria-busy={isBlockPending ? 'true' : undefined}
+                      onSubmit={(event) => submitEditBlock(event, block.id)}
+                    >
+                      <label className="configuration-view__field">
+                        Début
+                        <input
+                          type="time"
+                          value={editingBlockStart}
+                          aria-disabled={isBlockPending ? 'true' : undefined}
+                          onChange={(event) => {
+                            editingBlockGenerationRef.current += 1
+                            setEditingBlockStart(event.target.value)
+                          }}
+                        />
+                      </label>
+                      <label className="configuration-view__field">
+                        Fin
+                        <input
+                          type="time"
+                          value={editingBlockEnd}
+                          aria-disabled={isBlockPending ? 'true' : undefined}
+                          onChange={(event) => {
+                            editingBlockGenerationRef.current += 1
+                            setEditingBlockEnd(event.target.value)
+                          }}
+                        />
+                      </label>
+                      <label className="configuration-view__field">
+                        Catégorie
+                        <select
+                          value={editingBlockCategoryId}
+                          aria-disabled={isBlockPending ? 'true' : undefined}
+                          onChange={(event) => {
+                            editingBlockGenerationRef.current += 1
+                            setEditingBlockCategoryId(event.target.value)
+                          }}
+                        >
+                          <option value="">Choisir…</option>
+                          {categories.map((cat) => (
+                            <option key={cat.id} value={cat.id}>
+                              {cat.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <button
+                        type="submit"
+                        className="configuration-view__submit"
+                        aria-disabled={isBlockPending ? 'true' : undefined}
+                      >
+                        Enregistrer
+                      </button>
+                      <button
+                        type="button"
+                        className="configuration-view__item-action"
+                        aria-disabled={isBlockPending ? 'true' : undefined}
+                        onClick={() => {
+                          // Cf. le formulaire de renommage : annuler ne stoppe
+                          // pas une écriture déjà en vol.
+                          if (isBlockPending) return
+                          cancelEditBlock()
+                        }}
+                      >
+                        Annuler
+                      </button>
+                    </form>
+                  ) : (
+                    <>
+                      <div className="configuration-view__block-info">
+                        <span className="configuration-view__block-time">
+                          {block.startTime} – {block.endTime}
+                        </span>
+                        <span className="configuration-view__block-category">
+                          {category?.name ?? 'Sans catégorie'}
+                        </span>
+                      </div>
+                      <div className="configuration-view__block-actions">
+                        <button
+                          type="button"
+                          className="configuration-view__item-action"
+                          aria-label={`Modifier la plage ${block.startTime} – ${block.endTime}`}
+                          aria-disabled={isBlockPending ? 'true' : undefined}
+                          onClick={() => {
+                            if (isBlockPending) return
+                            startEditBlock(block)
+                          }}
+                        >
+                          Modifier
+                        </button>
+                        <button
+                          type="button"
+                          className="configuration-view__item-action"
+                          aria-label={`Supprimer la plage ${block.startTime} – ${block.endTime}`}
+                          aria-disabled={isBlockPending ? 'true' : undefined}
+                          onClick={(event) => {
+                            if (isBlockPending) return
+                            requestDeleteBlock(block, event.currentTarget)
+                          }}
+                        >
+                          Supprimer
+                        </button>
+                      </div>
+                    </>
+                  )}
                 </li>
               )
             })}
@@ -489,6 +962,31 @@ export function ConfigurationView() {
             disabled={isSubmittingBackup}
           >
             Confirmer
+          </button>
+        </div>
+      </dialog>
+
+      <dialog
+        ref={deleteDialogRef}
+        className="configuration-view__dialog"
+        aria-label="Confirmation de suppression"
+        onClose={closeDeleteConfirm}
+        onCancel={closeDeleteConfirm}
+        onClick={(event) => {
+          if (event.target === deleteDialogRef.current) closeDeleteConfirm()
+        }}
+      >
+        <p>
+          {pendingDelete?.kind === 'template'
+            ? `Supprimer la journée type « ${pendingDelete.label} » ? Ses plages horaires seront supprimées et les tâches qui lui étaient affectées reviendront au Dépôt. Cette action est irréversible.`
+            : `Supprimer la plage horaire ${pendingDelete?.label ?? ''} ? Les tâches qui lui étaient affectées resteront dans leur journée, sans plage horaire. Cette action est irréversible.`}
+        </p>
+        <div className="configuration-view__dialog-actions">
+          <button type="button" onClick={closeDeleteConfirm}>
+            Annuler
+          </button>
+          <button type="button" className="configuration-view__dialog-confirm" onClick={confirmDelete}>
+            Supprimer
           </button>
         </div>
       </dialog>

@@ -349,6 +349,15 @@
   color: var(--color-text-secondary);
 }
 
+.week-view__day-orphaned-tasks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 /* Cible de dépose survolée pendant un glisser-déposer (jour entier ou plage
    précise) : même traitement visuel que TodayView pour rester cohérent. */
 .week-view__day--drag-over,

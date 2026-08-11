@@ -1538,4 +1538,162 @@ describe('WeekView', () => {
       })
     })
   })
+
+  describe('Retrait accessible et réaffectation depuis la Vue Semaine (Story 6.1)', () => {
+    it('affiche un bouton « Retirer » fonctionnel pour une tâche « Jour entier » (timeBlockId null)', async () => {
+      const { plannedDayId } = await seedPlannedDay({ date: '2026-07-06', templateName: 'Jour libre' })
+      const taskId = crypto.randomUUID()
+      await db.tasks.add({
+        id: taskId,
+        title: 'Tâche jour entier',
+        status: 'planned',
+        createdAt: new Date().toISOString(),
+        plannedDayId,
+        timeBlockId: null,
+      })
+
+      render(<WeekView />)
+
+      const taskCard = (await screen.findByText('Tâche jour entier')).closest('.task-card')
+      fireEvent.click(within(taskCard).getByRole('button', { name: 'Retirer' }))
+
+      await waitFor(async () => {
+        const task = await db.tasks.get(taskId)
+        expect(task).toMatchObject({ plannedDayId: UNASSIGNED_PLANNED_DAY_ID, timeBlockId: null })
+      })
+    })
+
+    it('propose aussi le sélecteur de réaffectation à côté du bouton « Retirer » pour une tâche « Jour entier »', async () => {
+      const { plannedDayId, timeBlockId } = await seedPlannedDay({
+        date: '2026-07-06',
+        templateName: 'Lundi type',
+        block: { startTime: '09:00', endTime: '10:00' },
+      })
+      const taskId = crypto.randomUUID()
+      await db.tasks.add({
+        id: taskId,
+        title: 'Tâche jour entier',
+        status: 'planned',
+        createdAt: new Date().toISOString(),
+        plannedDayId,
+        timeBlockId: null,
+      })
+
+      render(<WeekView />)
+
+      const taskCard = (await screen.findByText('Tâche jour entier')).closest('.task-card')
+      expect(within(taskCard).getByRole('button', { name: 'Retirer' })).toBeInTheDocument()
+
+      fireEvent.change(within(taskCard).getByLabelText('Affecter à'), {
+        target: { value: `${plannedDayId}::${timeBlockId}` },
+      })
+
+      await waitFor(async () => {
+        const task = await db.tasks.get(taskId)
+        expect(task).toMatchObject({ plannedDayId, timeBlockId })
+      })
+    })
+
+    it('ne propose aucun bouton « Retirer » pour une tâche affectée à une plage précise dans la section « Tâches sans plage horaire »', async () => {
+      // Cas de la tâche "mal aiguillée" (plage d'un autre modèle) : elle a un
+      // timeBlockId réel, donc `isAssignedToBlock` est vrai — pas de sélecteur,
+      // mais elle reste retirable puisque son plannedDayId, lui, est réel.
+      const { timeBlockId: foreignBlockId } = await seedPlannedDay({
+        date: '2026-07-07',
+        templateName: 'Modèle du mardi',
+        block: { startTime: '08:00', endTime: '09:00' },
+      })
+      const { plannedDayId } = await seedPlannedDay({
+        date: '2026-07-08',
+        templateName: 'Modèle du mercredi',
+        block: { startTime: '10:00', endTime: '11:00' },
+      })
+      await db.tasks.add({
+        id: crypto.randomUUID(),
+        title: 'Tâche mal aiguillée',
+        status: 'planned',
+        createdAt: new Date().toISOString(),
+        plannedDayId,
+        timeBlockId: foreignBlockId,
+      })
+
+      render(<WeekView />)
+
+      const taskCard = (await screen.findByText('Tâche mal aiguillée')).closest('.task-card')
+      expect(within(taskCard).getByRole('button', { name: 'Retirer' })).toBeInTheDocument()
+      expect(within(taskCard).queryByLabelText('Affecter à')).not.toBeInTheDocument()
+    })
+
+    it("n'applique aria-busy et ne désactive que la tâche en cours de retrait, pas les autres tâches sans plage horaire", async () => {
+      const { plannedDayId } = await seedPlannedDay({ date: '2026-07-06', templateName: 'Jour libre' })
+      const taskAId = crypto.randomUUID()
+      const taskBId = crypto.randomUUID()
+      await db.tasks.bulkAdd([
+        {
+          id: taskAId,
+          title: 'Tâche A',
+          status: 'planned',
+          createdAt: new Date().toISOString(),
+          plannedDayId,
+          timeBlockId: null,
+        },
+        {
+          id: taskBId,
+          title: 'Tâche B',
+          status: 'planned',
+          createdAt: new Date().toISOString(),
+          plannedDayId,
+          timeBlockId: null,
+        },
+      ])
+      let resolveUpdate
+      vi.spyOn(db.tasks, 'update').mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveUpdate = resolve
+          }),
+      )
+
+      render(<WeekView />)
+
+      const taskACard = (await screen.findByText('Tâche A')).closest('.task-card')
+      const taskBCard = (await screen.findByText('Tâche B')).closest('.task-card')
+      fireEvent.click(within(taskACard).getByRole('button', { name: 'Retirer' }))
+
+      expect(taskACard).toHaveAttribute('aria-busy', 'true')
+      expect(taskBCard).not.toHaveAttribute('aria-busy', 'true')
+      expect(within(taskBCard).getByRole('button', { name: 'Retirer' })).not.toHaveAttribute(
+        'aria-disabled',
+        'true',
+      )
+
+      resolveUpdate()
+      await waitFor(() => expect(taskACard).not.toHaveAttribute('aria-busy', 'true'))
+    })
+
+    it('affiche un message d’erreur si le retrait échoue et relâche le verrou', async () => {
+      const { plannedDayId } = await seedPlannedDay({ date: '2026-07-06', templateName: 'Jour libre' })
+      await db.tasks.add({
+        id: crypto.randomUUID(),
+        title: 'Tâche jour entier',
+        status: 'planned',
+        createdAt: new Date().toISOString(),
+        plannedDayId,
+        timeBlockId: null,
+      })
+      vi.spyOn(db.tasks, 'update').mockRejectedValueOnce(new Error('boom'))
+
+      render(<WeekView />)
+
+      const taskCard = (await screen.findByText('Tâche jour entier')).closest('.task-card')
+      fireEvent.click(within(taskCard).getByRole('button', { name: 'Retirer' }))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(/impossible de retirer/i)
+      expect(taskCard).not.toHaveAttribute('aria-busy', 'true')
+      expect(within(taskCard).getByRole('button', { name: 'Retirer' })).not.toHaveAttribute(
+        'aria-disabled',
+        'true',
+      )
+    })
+  })
 })

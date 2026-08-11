@@ -562,4 +562,54 @@ describe('TaskCard', () => {
       expect(screen.getByRole('button', { name: 'Modifier la tâche (catégorie suggérée)' })).toBeInTheDocument()
     })
   })
+
+  describe('retrait d’une tâche « Jour entier » (Story 6.1)', () => {
+    it('affiche un bouton Retirer pour une tâche affectée à un jour sans plage horaire (timeBlockId null)', async () => {
+      const task = await addTask({ plannedDayId: 'day-1', timeBlockId: null })
+      const onUnassign = vi.fn()
+      render(<TaskCard task={task} onUnassign={onUnassign} />)
+
+      fireEvent.click(screen.getByRole('button', { name: 'Retirer' }))
+
+      expect(onUnassign).toHaveBeenCalledWith(task.id)
+    })
+
+    it('un-assigns a "jour entier" task on a leftward swipe even without a timeBlockId', async () => {
+      const task = await addTask({ plannedDayId: 'day-1', timeBlockId: null })
+      const onUnassign = vi.fn()
+      const { container } = render(<TaskCard task={task} onUnassign={onUnassign} />)
+
+      const card = container.querySelector('.task-card')
+      fireEvent.pointerDown(card, { clientX: 90, clientY: 0, pointerId: 1, isPrimary: true })
+      fireEvent.pointerUp(card, { clientX: 0, clientY: 0, pointerId: 1, isPrimary: true })
+
+      expect(onUnassign).toHaveBeenCalledWith(task.id)
+    })
+
+    it('shows both the Retirer button and the accessible assign selector for a "jour entier" task', async () => {
+      const task = await addTask({ plannedDayId: 'day-1', timeBlockId: null })
+      const onUnassign = vi.fn()
+      const onAssign = vi.fn()
+      render(
+        <TaskCard
+          task={task}
+          onUnassign={onUnassign}
+          onAssign={onAssign}
+          assignOptions={[{ id: 'block-1', label: '10:00 – 11:00' }]}
+        />,
+      )
+
+      expect(screen.getByRole('button', { name: 'Retirer' })).toBeInTheDocument()
+
+      fireEvent.change(screen.getByLabelText('Affecter à'), { target: { value: 'block-1' } })
+      expect(onAssign).toHaveBeenCalledWith(task.id, 'block-1')
+    })
+
+    it('does not show a Retirer button for a task that has no real plannedDayId (still in the Dépôt)', async () => {
+      const task = await addTask({ plannedDayId: null, timeBlockId: null })
+      render(<TaskCard task={task} onUnassign={() => {}} />)
+
+      expect(screen.queryByRole('button', { name: 'Retirer' })).not.toBeInTheDocument()
+    })
+  })
 })

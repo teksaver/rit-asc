@@ -94,6 +94,14 @@ export function WeekView() {
   const errorSeqRef = useRef(0)
   const [hoveredDropKey, setHoveredDropKey] = useState(null)
   const isMountedRef = useIsMounted()
+  // Reflète l'état réel (ouvert/fermé) du tiroir mobile, pour placer la
+  // bannière d'erreur (Story 6.1) : les tâches sans plage horaire de la grille
+  // peuvent désormais déclencher assignTask/unassignTask depuis EN DEHORS du
+  // Dépôt (contrairement aux cartes du Dépôt lui-même, dont l'unique point
+  // d'entrée mobile est ce tiroir). `isDesktopDepot` seul ne suffit donc plus :
+  // sur mobile, tant que le tiroir est fermé, la bannière doit rester dans le
+  // flux principal, sous peine de rester invisible dans un <dialog> fermé.
+  const [isDepotOpen, setIsDepotOpen] = useState(false)
 
   // Assignation de Journée Type et duplication de semaine (Story 5.4, reprend
   // la logique de l'ex-PlanningView). Verrou volontairement global (pas scopé
@@ -204,9 +212,13 @@ export function WeekView() {
   //   « Fermer le Dépôt » : après l'annonce, une Entrée réflexe sur un contrôle
   //   destructif fermerait tout le tiroir. Le tiroir étant un <dialog> modal, la
   //   cible doit de toute façon vivre dedans.
+  // `isDepotOpen`, pas `isDesktopDepot` : la bannière suit désormais l'état
+  // réel du tiroir (Story 6.1), pas seulement le point de rupture d'écran —
+  // se replier sur le titre du tiroir alors qu'il est fermé viserait un nœud
+  // inerte et invisible.
   const rescueFocusFromBanner = () => {
     if (!errorBannerRef.current?.contains(document.activeElement)) return
-    const fallback = isDesktopDepot ? headingRef.current : depotHeadingRef.current
+    const fallback = isDepotOpen ? depotHeadingRef.current : headingRef.current
     // Focalisé avant le retrait du nœud : React ne déplace pas le focus en
     // supprimant un élément qui ne l'a plus.
     fallback?.focus()
@@ -234,6 +246,31 @@ export function WeekView() {
         errorSeqRef.current += 1
         setError({
           text: "Impossible d'affecter cette tâche pour le moment.",
+          key: errorSeqRef.current,
+        })
+      }
+    } finally {
+      pendingTaskIdsRef.current.delete(taskId)
+      if (isMountedRef.current) setPendingTaskIds(new Set(pendingTaskIdsRef.current))
+    }
+  }
+
+  // Miroir de `unassignTask` dans TodayView.jsx : mêmes verrou et écriture,
+  // scopés par taskId (cf. pendingTaskIdsRef ci-dessus) comme assignTask.
+  const unassignTask = async (taskId) => {
+    if (pendingTaskIdsRef.current.has(taskId)) return
+    pendingTaskIdsRef.current.add(taskId)
+    setPendingTaskIds(new Set(pendingTaskIdsRef.current))
+    rescueFocusFromBanner()
+    setError(null)
+    try {
+      await db.tasks.update(taskId, { plannedDayId: UNASSIGNED_PLANNED_DAY_ID, timeBlockId: null })
+    } catch (err) {
+      console.error(err)
+      if (isMountedRef.current) {
+        errorSeqRef.current += 1
+        setError({
+          text: 'Impossible de retirer cette tâche pour le moment.',
           key: errorSeqRef.current,
         })
       }
@@ -449,8 +486,12 @@ export function WeekView() {
   // fait planter le gestionnaire de clic.
   const openDepot = () => {
     if (depotDialogRef.current && !depotDialogRef.current.open) depotDialogRef.current.showModal()
+    setIsDepotOpen(true)
   }
-  const closeDepot = () => depotDialogRef.current?.close()
+  const closeDepot = () => {
+    depotDialogRef.current?.close()
+    setIsDepotOpen(false)
+  }
 
   // Si le tiroir mobile est ouvert et que la fenêtre franchit le seuil desktop
   // (rotation, redimensionnement), le <dialog> resterait ouvert par-dessus le
@@ -462,7 +503,10 @@ export function WeekView() {
   // avec le tiroir encore visible (header seul, contenu déjà démonté) avant de
   // le fermer au tick suivant.
   useLayoutEffect(() => {
-    if (isDesktopDepot && depotDialogRef.current?.open) depotDialogRef.current.close()
+    if (isDesktopDepot && depotDialogRef.current?.open) {
+      depotDialogRef.current.close()
+      setIsDepotOpen(false)
+    }
   }, [isDesktopDepot])
 
   const isLoading =
@@ -521,9 +565,12 @@ export function WeekView() {
   // Un <dialog> ouvert via showModal() vit dans le top layer natif : rien de
   // ce qui est rendu en dehors de lui ne peut apparaître visuellement
   // au-dessus (même avec z-index), donc l'erreur doit être rendue DANS le
-  // tiroir quand il est actif, sinon elle reste invisible derrière le fond
-  // occultant. Une seule instance à la fois (miroir du ternaire de depotList
-  // ci-dessous) pour ne pas annoncer l'alerte deux fois aux lecteurs d'écran.
+  // tiroir quand il est actif (`isDepotOpen`), sinon elle reste invisible
+  // derrière le fond occultant. Hors de ce cas (tiroir fermé, ou desktop où
+  // il n'existe pas), elle reste dans le flux principal : depuis la Story
+  // 6.1, une tâche « Jour entier » de la grille peut déclencher assignTask/
+  // unassignTask sans jamais passer par le tiroir. Une seule instance à la
+  // fois pour ne pas annoncer l'alerte deux fois aux lecteurs d'écran.
   // La `key` force le remontage du nœud à chaque nouvelle erreur, y compris
   // quand le libellé est identique au précédent : c'est l'insertion du nœud
   // role="alert" qui déclenche l'annonce vocale. Elle est portée par le seul
@@ -631,7 +678,7 @@ export function WeekView() {
         </div>
       </div>
 
-      {isDesktopDepot && errorBanner}
+      {!isDepotOpen && errorBanner}
 
       {planError && (
         <div className="week-view__plan-error" role="alert" key={planError.key}>
@@ -723,10 +770,22 @@ export function WeekView() {
                       {orphanTasks.length > 0 && (
                         <div className="week-view__day-orphaned">
                           <p className="week-view__day-orphaned-heading">Tâches sans plage horaire</p>
-                          <ul className="week-view__block-tasks">
-                            {orphanTasks.map((task) => (
-                              <TaskListItem key={task.id} task={task} />
-                            ))}
+                          <ul className="week-view__day-orphaned-tasks">
+                            {orphanTasks.map((task) => {
+                              const isPending = pendingTaskIds.has(task.id)
+                              return (
+                                <TaskCard
+                                  key={task.id}
+                                  task={task}
+                                  categoriesMap={categoriesById}
+                                  onUnassign={unassignTask}
+                                  assignOptions={assignOptions}
+                                  onAssign={assignTask}
+                                  disabled={isPending}
+                                  busy={isPending}
+                                />
+                              )
+                            })}
                           </ul>
                         </div>
                       )}
@@ -784,7 +843,16 @@ export function WeekView() {
         Ouvrir le Dépôt{sortedInboxTasks.length > 0 ? ` (${sortedInboxTasks.length})` : ''}
       </button>
 
-      <dialog ref={depotDialogRef} className="week-view__depot-dialog" aria-label="Dépôt">
+      <dialog
+        ref={depotDialogRef}
+        className="week-view__depot-dialog"
+        aria-label="Dépôt"
+        // Seule voie de fermeture non couverte par `closeDepot` (Échap, entre
+        // autres) : sans ce filet, `isDepotOpen` resterait bloqué à `true` et la
+        // bannière d'erreur resterait piégée dans un tiroir désormais fermé et
+        // invisible.
+        onClose={() => setIsDepotOpen(false)}
+      >
         <div className="week-view__depot-dialog-header">
           <h3 className="week-view__depot-heading" ref={depotHeadingRef} tabIndex={-1}>
             Dépôt
@@ -798,7 +866,7 @@ export function WeekView() {
             <X size={20} aria-hidden="true" />
           </button>
         </div>
-        {!isDesktopDepot && errorBanner}
+        {isDepotOpen && errorBanner}
         {!isDesktopDepot && depotList}
       </dialog>
 

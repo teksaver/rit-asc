@@ -20,6 +20,10 @@ lastReconciled: 2026-08-07
 # RouteIn — Epics & Stories
 
 > **Resynchronisé le 2026-08-07** avec `sprint-status.yaml` et les fichiers de story dédiés, suite à la vérification de préparation à l'implémentation du même jour. Statuts corrigés : Stories 4.3, 4.4, 4.7, 5.1, 5.2 → `[DONE]` (le document n'avait pas été mis à jour à leur clôture réelle). Annexes B et C.5 nettoyées des écarts déjà résolus. Deux nouvelles stories créées (4.8, 4.9) pour les gaps NFR8/NFR2, connus depuis le rapport du 2026-07-28 mais jamais dotés d'une story.
+>
+> **Resynchronisé le 2026-08-10** suite à la vérification de préparation à l'implémentation du même jour. Badges d'en-tête Epic 4 et Epic 5 corrigés `in-progress` → `done` (en retard sur leurs propres stories, toutes `[DONE]` depuis le 2026-08-07/08). Story 6.1 corrigée `[BACKLOG]` → `[READY-FOR-DEV]` pour concorder avec son fichier de story dédié et `sprint-status.yaml`.
+>
+> **Resynchronisé le 2026-08-10 (soir).** Story 6.1 implémentée puis passée en revue de code : `[READY-FOR-DEV]` → `[IN-PROGRESS]` (3 correctifs et 1 décision produit — rétention des données à la suppression — restent à traiter avant clôture, cf. fichier de story dédié § Review Findings ; `sprint-status.yaml` = `in-progress`). Epic 6 sorti du `backlog` → `in-progress` (transition automatique manquée à la création du fichier de story, corrigée ici). Note de l'AC d'accessibilité mise à jour : le chemin de retrait pour une tâche « Jour entier » est désormais livré et n'a soulevé aucun constat en revue ; seule la question de fond (grille interactive vs retrait des deux points d'entrée) reste une décision produit distincte, toujours ouverte.
 
 ## Requirements Inventory
 
@@ -127,7 +131,7 @@ As a Utilisateur, I want que le système m'aide à catégoriser une tâche du D�
 
 ## 🚧 PARTIE 2 — EPIC EN COURS
 
-### Epic 4 : Vue d'Ensemble, Suggestions et Sauvegardes — `in-progress`
+### Epic 4 : Vue d'Ensemble, Suggestions et Sauvegardes — `done`
 
 Prendre du recul sur la semaine, combler les temps morts, sécuriser les données.
 *Couvre PRD §3.5 (moteur de suggestion), §3.6 (vue hebdo + export), §4.1 (PWA), §4.2 (sauvegarde et récupérabilité).*
@@ -175,7 +179,7 @@ As a Utilisateur, I want une application robuste qui ne crée jamais de doublons
 
 ## 🚀 PARTIE 3 — NOUVELLES EPICS (V2, Issues #4 à #7)
 
-### Epic 5 : Refonte de la Planification (Issues #4 & #5) — `in-progress`
+### Epic 5 : Refonte de la Planification (Issues #4 & #5) — `done`
 
 Faire de la vue Semaine le véritable poste de pilotage de la planification hebdomadaire : vision long terme sans jamais perdre le Dépôt de vue. **Niveau 1 — Critique** : ces deux manques empêchent aujourd'hui la session de planification du dimanche soir, qui est la promesse principale de l'outil.
 *Couvre PRD §3.6 (navigation temporelle + accès au dépôt). Remplace l'« Epic A » (voir Annexe A).*
@@ -249,14 +253,14 @@ As a Utilisateur, I want que l'application fonctionne de manière fiable quel qu
 
 ---
 
-### Epic 6 : Le Moteur de Routines et Journées Types (Issue #7) — `backlog`
+### Epic 6 : Le Moteur de Routines et Journées Types (Issue #7) — `in-progress`
 
 Rendre les Journées Types réellement exploitables dans la durée et supprimer la corvée de replanifier chaque jour les tâches répétitives.
 *Couvre PRD §3.3 (tâches récurrentes / routines) — invariants AD-9 (routines par instanciation) et AD-4 (tâches intemporelles). Remplace l'« Epic B » annoncée mais jamais rédigée (voir Annexe A).*
 
 > **Citation de l'Issue #7 (source) :** « Ces tâches doivent pouvoir : **être planifiées dans les journées type** ; être cochées comme "réalisée" dans la journée, sans pour autant disparaître du dépôt et des journées suivantes. […] sinon l'utilisateur perd du temps et de l'énergie à les planifier tous les jours. »
 
-**Story 6.1 : Gestion complète des Journées Types et Plages Horaires** `[BACKLOG]`
+**Story 6.1 : Gestion complète des Journées Types et Plages Horaires** `[IN-PROGRESS]`
 As a Utilisateur, I want pouvoir **modifier et supprimer** mes Journées Types et leurs Plages Horaires, So that mes modèles suivent l'évolution de mon mode de vie.
 
 **Acceptance Criteria :**
@@ -265,7 +269,9 @@ As a Utilisateur, I want pouvoir **modifier et supprimer** mes Journées Types e
 - Une confirmation explicite est demandée avant toute suppression destructive.
 - **Given** une tâche rattachée à un `PlannedDay` **When** elle est visible dans une vue **Then** cette vue lui offre un chemin de retrait (retour au Dépôt ou réaffectation à une plage), **y compris lorsque son `timeBlockId` est `null`** — un `timeBlockId` absent est un état valide et délibéré, pas une référence morte.
 
-> 📌 **AC d'accessibilité du retrait ajoutée le 2026-08-10** (checkpoint review de la PR #9). Les ACs précédentes couvraient l'**intégrité référentielle** — aucun `plannedDayId`/`timeBlockId` pointant vers une ligne disparue — mais pas l'**accessibilité des actions**. Cas découvert : une tâche affectée à un jour sans plage horaire, via l'option « Jour entier » ou une dépose sur le jour (toutes deux livrées par la Story 5.2), s'affiche sous « Tâches sans plage horaire » mais n'offre ni bouton « Retirer », ni swipe, ni sélecteur ; seul le glisser-déposer l'en sort, et seulement depuis la Vue Aujourd'hui, le jour même. Une passe de réparation des références mortes ne l'aurait pas vue : la référence est valide. Constat détaillé dans `deferred-work.md` (section du 2026-08-10) ; le correctif — rendre la grille de la semaine interactive, ou retirer les deux entrées au niveau jour — reste une décision produit.
+> 📌 **AC d'accessibilité du retrait ajoutée le 2026-08-10** (checkpoint review de la PR #9). Les ACs précédentes couvraient l'**intégrité référentielle** — aucun `plannedDayId`/`timeBlockId` pointant vers une ligne disparue — mais pas l'**accessibilité des actions**. Cas découvert : une tâche affectée à un jour sans plage horaire, via l'option « Jour entier » ou une dépose sur le jour (toutes deux livrées par la Story 5.2), s'affiche sous « Tâches sans plage horaire » mais n'offre ni bouton « Retirer », ni swipe, ni sélecteur ; seul le glisser-déposer l'en sort, et seulement depuis la Vue Aujourd'hui, le jour même. Une passe de réparation des références mortes ne l'aurait pas vue : la référence est valide. Constat détaillé dans `deferred-work.md` (section du 2026-08-10).
+>
+> ✅ **Chemin de retrait livré et revu le 2026-08-10.** `TaskCard.jsx` distingue désormais « affectée à une plage précise » (`timeBlockId`, pilote le sélecteur de réaffectation) de « retirable » (`plannedDayId` réel, pilote le bouton Retirer et le swipe) — une tâche « Jour entier » est donc retirable comme n'importe quelle autre. `WeekView.jsx` expose ce chemin dans « Tâches sans plage horaire ». La revue de code n'a soulevé aucun constat sur cette partie ; les correctifs encore ouverts sur la story (focus, formulaires, fermeture concurrente) portent tous sur l'édition/suppression dans `ConfigurationView.jsx`, pas sur ce chemin de retrait. **Ce qui reste ouvert :** la question de fond, distincte de cet AC — rendre la grille de la semaine interactive (glisser-déposer directement vers un jour), ou retirer les deux points d'entrée qui créent des tâches « Jour entier » — demeure une décision produit non tranchée (cf. `sprint-status.yaml`, action item Epic 5).
 
 > 📌 **Périmètre recadré lors de la fusion du 2026-07-28.** La rédaction initiale (« créer des modèles nommés avec des plages horaires ») était **déjà entièrement livrée par la Story 2.1**. Seule la partie *gestion* (modification/suppression), explicitement différée en Epic 2, reste à faire. Elle recoupe l'action item ouvert de la rétro Epic 3 sur les orphelins `plannedDayId`.
 

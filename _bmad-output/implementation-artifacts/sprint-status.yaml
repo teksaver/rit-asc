@@ -45,7 +45,7 @@
 # - Retrospective appends its action items to action_items; sprint-status surfaces open ones
 
 generated: 2026-07-02
-last_updated: 2026-08-10 (action item Epic 5 « Jour entier » ajouté — aucun changement de statut)
+last_updated: 2026-08-10 (6-1 : 3/4 correctifs de revue traités via quick-dev, reste ouvert — voir story)
 
 project: RouteIn
 project_key: NOKEY
@@ -97,8 +97,8 @@ development_status:
   epic-5-retrospective: optional
 
   # ── Epic 6 : Le Moteur de Routines et Journées Types (Issue #7) ─────────────
-  epic-6: backlog
-  6-1-gestion-complete-des-journees-types: backlog
+  epic-6: in-progress          # corrigé le 2026-08-10 : transition backlog→in-progress manquée à la création du fichier de story 6-1
+  6-1-gestion-complete-des-journees-types: in-progress   # 3/4 correctifs de revue traités (quick-dev, spec-6-1-corrections-findings-revue.md) ; le 4e (Soft Delete pour préserver l'historique) reste ouvert, hors périmètre de cette passe
   6-2-attacher-une-routine-a-une-journee-type: backlog       # ex-6.3, redéfinie le 2026-07-28
   epic-6-retrospective: optional
 
@@ -115,8 +115,8 @@ action_items:
   - epic: 3
     action: "Établir et appliquer un mini-runbook de vérification navigateur réel (HTTPS local + contexte sécurisé crypto.randomUUID)"
     owner: "Sylvain/Murat"
-    status: open
-    note: "Story 5.2 (drag & drop mobile depuis un tiroir) clôturée le 2026-08-07 sans cette vérification — gap assumé, décision Sylvain. Désormais rattaché à la Story 4.9 (créée le 2026-08-07, backlog), qui en assure le traitement rétroactif sans rouvrir la 5.2."
+    status: in-progress
+    note: "Runbook rédigé (runbook-verification-navigateur-mobile.md), rattaché à l'ex-Story 4.9 → 5-6-validation-multi-navigateurs (done le 2026-08-08). Vérification mobile réelle attestée par Sylvain à cette occasion (1 bug swipe/pression longue trouvé et corrigé), MAIS le tableau de résultats du runbook lui-même est resté vide (§ Résultats) — la clôture formelle documentée par le runbook n'a jamais eu lieu. Passe bureau réelle (Chrome/Safari/Firefox/Edge desktop) toujours non faite (gap assumé, décision Sylvain, cf. note Story 5.6). Ne pas fermer tant que le tableau n'est pas rempli avec au moins Safari iOS + Chrome Android."
   - epic: 3
     action: "Extraire les constantes métier (priorités should/could, seuil 48h) hors des composants UI vers un module partagé"
     owner: "dev"
@@ -140,10 +140,15 @@ action_items:
     action: "Trancher le sort d'une tâche affectée à un jour sans plage horaire (« Jour entier ») : rendre la grille de la Vue Semaine interactive, ou retirer les deux entrées au niveau jour"
     owner: "Sylvain"
     status: open
-    note: "Découvert le 2026-08-10 en checkpoint review de la PR #9. Deux entrées livrées par la Story 5.2 produisent un `timeBlockId: null` délibéré : l'option « Jour entier » du sélecteur accessible (WeekView.jsx:518) et la dépose sur le `<li>` du jour, qui porte lui-même `data-time-block` (WeekView.jsx:675). La tâche s'affiche ensuite sous « Tâches sans plage horaire » mais reste inerte — `TaskListItem` est un `<li>{title}</li>` et `WeekView` ne passe `onUnassign` à aucun `TaskCard` ; depuis `TodayView`, et seulement le jour même, ni bouton « Retirer », ni swipe, ni sélecteur : seul le glisser-déposer vers une plage l'en sort. Distinct de l'action item Epic 3 sur les orphelins `plannedDayId`, qui porte sur des références mortes — ici la référence est valide et le null intentionnel, une passe de réparation des FK ne verrait rien à corriger. Constat détaillé dans deferred-work.md (section 2026-08-10) ; AC d'accessibilité du retrait ajoutée à la Story 6.1 dans epics.md le même jour. Le correctif large (grille interactive) fermerait aussi le cas d'une tâche posée sur un jour futur, récupérable seulement ce jour-là."
+    note: "Découvert le 2026-08-10 en checkpoint review de la PR #9 (contexte complet ci-dessous, conservé pour l'historique). ✅ Symptôme d'accessibilité corrigé le 2026-08-10 par la Story 6.1 : `TaskCard.jsx` distingue désormais « affectée à une plage » (`timeBlockId`) de « retirable » (`plannedDayId` réel) — une tâche « Jour entier » expose maintenant un bouton « Retirer », le swipe, et le sélecteur de réaffectation, dans `WeekView.jsx` comme `TodayView.jsx`. ⏳ Ce qui reste ouvert, et qui est distinct du correctif ci-dessus : la question de fond posée par ce constat — rendre la grille interactive (glisser-déposer directement vers un jour), ou supprimer les deux points d'entrée qui créent des tâches « Jour entier » (option du sélecteur + dépose sur le `<li>` du jour) — n'a pas été tranchée. Le correctif large fermerait aussi le cas d'une tâche posée sur un jour futur, récupérable seulement ce jour-là. Contexte original : deux entrées livrées par la Story 5.2 produisent un `timeBlockId: null` délibéré (option « Jour entier » du sélecteur accessible, et dépose sur le `<li>` du jour, qui porte `data-time-block`). Distinct de l'action item Epic 3 sur les orphelins `plannedDayId` : ici la référence est valide et le null intentionnel, une passe de réparation des FK ne verrait rien à corriger. Constat détaillé dans deferred-work.md (section 2026-08-10)."
 
-# Constats du rapport de readiness 2026-07-28, restés 10 jours sans véhicule d'implémentation
-# jusqu'au resync du 2026-08-07 :
-#   - COV-3 : 158 valeurs px / 0 rem dans les CSS — NFR8 (Dynamic Type) violé → couvert par Story 4.8 (backlog)
-#   - COV-2 : compatibilité multi-navigateurs (NFR2) → couvert par Story 4.9 (backlog), cf. action item runbook ci-dessus
-#   - UX-A  : Epics 5 et 6 sans spécification UX — prérequis au démarrage, TOUJOURS SANS VÉHICULE au 2026-08-07
+# Constats du rapport de readiness 2026-07-28 (COV-2, COV-3, UX-A) — TOUS RÉSOLUS,
+# section purgée le 2026-08-10 (elle référençait encore les Stories 4.8/4.9 sous
+# leur nom d'origine, alors que le resync du 2026-08-07 les avait renommées et
+# déplacées en 5.5/5.6 — confusion inutile pour quiconque relit ce fichier) :
+#   - COV-3 (NFR8, Dynamic Type)        → Story 5.5 (ex-4.8), done le 2026-08-08
+#   - COV-2 (NFR2, multi-navigateurs)   → Story 5.6 (ex-4.9), done le 2026-08-08
+#   - UX-A (Epics 5/6 sans spec UX)     → DESIGN.md/EXPERIENCE.md existent et sont
+#     alignés (statut "final") ; seul un gap ponctuel documenté par le rapport de
+#     readiness du 2026-08-10 (pattern d'interaction "Jour entier" absent
+#     d'EXPERIENCE.md §6) — comblé le même jour.

@@ -33,15 +33,23 @@ export async function executeCycleJump(db, currentDateISO) {
       ).filter((task) => task.status !== 'completed' && isRepositionable(task.priority))
       if (candidateTasks.length === 0) return
 
+      // Une journée/plage archivée (Story 6.1 : suppression = archivage) ne
+      // doit plus jamais recevoir de nouvelle tâche repositionnée — elle
+      // n'est plus une cible de replanification valide, même si sa ligne
+      // existe toujours pour préserver l'historique des tâches déjà là.
       const futurePlannedDays = (
         await db.plannedDays.where('date').aboveOrEqual(currentDateISO).toArray()
-      ).sort(sortByDate)
+      )
+        .filter((plannedDay) => !plannedDay.archived)
+        .sort(sortByDate)
 
-      const timeBlocksByDayTemplateId = (await db.timeBlocks.toArray()).reduce((acc, block) => {
-        if (!acc[block.dayTemplateId]) acc[block.dayTemplateId] = []
-        acc[block.dayTemplateId].push(block)
-        return acc
-      }, {})
+      const timeBlocksByDayTemplateId = (await db.timeBlocks.toArray())
+        .filter((block) => !block.archived)
+        .reduce((acc, block) => {
+          if (!acc[block.dayTemplateId]) acc[block.dayTemplateId] = []
+          acc[block.dayTemplateId].push(block)
+          return acc
+        }, {})
       for (const blocks of Object.values(timeBlocksByDayTemplateId)) {
         blocks.sort(sortByStartTime)
       }

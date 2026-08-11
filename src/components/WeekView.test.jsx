@@ -1251,6 +1251,60 @@ describe('WeekView', () => {
       })
     })
 
+    it('archive (au lieu de supprimer) une journée de la semaine cible que la duplication vide, sans orpheliner les tâches qui la référencent', async () => {
+      const dayTemplateId = crypto.randomUUID()
+      const otherId = crypto.randomUUID()
+      await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+      await db.dayTemplates.add({ id: otherId, name: 'Week-end' })
+      // La semaine source n'est pas vide (mercredi porte une affectation) mais
+      // le LUNDI, lui, n'a rien : c'est cette absence spécifique, mirrorée sur
+      // le lundi suivant déjà planifié, qui déclenche la branche à corriger.
+      await db.plannedDays.add({ id: crypto.randomUUID(), date: '2026-07-08', dayTemplateId })
+      const existingNextMondayId = crypto.randomUUID()
+      await db.plannedDays.add({ id: existingNextMondayId, date: '2026-07-13', dayTemplateId: otherId })
+      const completedTaskId = crypto.randomUUID()
+      await db.tasks.add({
+        id: completedTaskId,
+        title: 'Déjà fait',
+        status: 'completed',
+        createdAt: new Date().toISOString(),
+        plannedDayId: existingNextMondayId,
+        timeBlockId: null,
+      })
+      const pendingTaskId = crypto.randomUUID()
+      await db.tasks.add({
+        id: pendingTaskId,
+        title: 'Encore à faire',
+        status: 'planned',
+        createdAt: new Date().toISOString(),
+        plannedDayId: existingNextMondayId,
+        timeBlockId: null,
+      })
+
+      render(<WeekView />)
+      await screen.findByText('Lundi 06/07')
+
+      fireEvent.click(screen.getByRole('button', { name: 'Dupliquer sur la semaine suivante' }))
+      const dialog = getAssignDialog()
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Confirmer' }))
+
+      await waitFor(async () => {
+        const nextMonday = await db.plannedDays.get(existingNextMondayId)
+        expect(nextMonday).toMatchObject({ archived: true })
+      })
+      // La tâche déjà terminée garde sa référence exacte — jamais réécrite.
+      expect(await db.tasks.get(completedTaskId)).toMatchObject({
+        plannedDayId: existingNextMondayId,
+        status: 'completed',
+      })
+      // La tâche encore en attente revient au Dépôt (résorbe l'orphelin
+      // plannedDayId pré-existant, action item Epic 3 / deferred-work.md).
+      expect(await db.tasks.get(pendingTaskId)).toMatchObject({
+        plannedDayId: UNASSIGNED_PLANNED_DAY_ID,
+        timeBlockId: null,
+      })
+    })
+
     it("affiche aria-busy sur le bouton de duplication pendant l'écriture Dexie", async () => {
       const dayTemplateId = crypto.randomUUID()
       await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
@@ -1694,6 +1748,102 @@ describe('WeekView', () => {
         'aria-disabled',
         'true',
       )
+    })
+  })
+
+  describe('Soft delete des Journées Types et Plages Horaires (Story 6.1)', () => {
+    it('n’offre plus une journée type archivée dans le sélecteur d’assignation', async () => {
+      const activeId = crypto.randomUUID()
+      const archivedId = crypto.randomUUID()
+      await db.dayTemplates.bulkAdd([
+        { id: activeId, name: 'Télétravail' },
+        { id: archivedId, name: 'Ancien modèle', archived: true },
+      ])
+
+      render(<WeekView />)
+      const mondayRow = (await screen.findByText('Lundi 06/07')).closest('li.week-view__day')
+      const select = within(mondayRow).getByLabelText('Journée type')
+
+      expect(within(select).getByText('Télétravail')).toBeInTheDocument()
+      expect(within(select).queryByText('Ancien modèle')).not.toBeInTheDocument()
+    })
+
+    it('affiche une journée dont le plannedDay est archivé comme non planifiée', async () => {
+      const dayTemplateId = crypto.randomUUID()
+      await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+      await db.plannedDays.add({ id: crypto.randomUUID(), date: '2026-07-06', dayTemplateId, archived: true })
+
+      render(<WeekView />)
+
+      const mondayRow = (await screen.findByText('Lundi 06/07')).closest('li.week-view__day')
+      expect(await within(mondayRow).findByText('Aucune journée planifiée')).toBeInTheDocument()
+      // Le modèle reste proposable dans le sélecteur d'assignation de CE jour
+      // (il n'est pas lui-même archivé) — seul l'affichage "jour planifié"
+      // doit avoir disparu.
+      expect(
+        within(mondayRow).queryByText('Télétravail', { selector: '.week-view__day-template' }),
+      ).not.toBeInTheDocument()
+    })
+
+    it('n’offre plus une plage horaire archivée dans le sélecteur accessible, mais garde les autres plages du même jour', async () => {
+      const dayTemplateId = crypto.randomUUID()
+      await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+      const activeBlockId = crypto.randomUUID()
+      const archivedBlockId = crypto.randomUUID()
+      await db.timeBlocks.bulkAdd([
+        { id: activeBlockId, dayTemplateId, categoryId: null, startTime: '09:00', endTime: '10:00' },
+        { id: archivedBlockId, dayTemplateId, categoryId: null, startTime: '14:00', endTime: '15:00', archived: true },
+      ])
+      await db.plannedDays.add({ id: crypto.randomUUID(), date: '2026-07-06', dayTemplateId })
+      const taskId = await seedInboxTask('Tâche à affecter')
+
+      render(<WeekView />)
+      const taskCard = (await screen.findByText('Tâche à affecter')).closest('.task-card')
+      const select = within(taskCard).getByLabelText('Affecter à')
+
+      expect(within(select).getByText(/09:00.*10:00/)).toBeInTheDocument()
+      expect(within(select).queryByText(/14:00.*15:00/)).not.toBeInTheDocument()
+
+      fireEvent.change(select, {
+        target: { value: within(select).getByText(/09:00.*10:00/).getAttribute('value') },
+      })
+      await waitFor(async () => {
+        const task = await db.tasks.get(taskId)
+        expect(task).toMatchObject({ timeBlockId: activeBlockId })
+      })
+    })
+
+    it('renvoie une tâche déjà terminée d’une plage archivée vers « Tâches sans plage horaire », sans toucher à son timeBlockId', async () => {
+      const dayTemplateId = crypto.randomUUID()
+      await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+      const archivedBlockId = crypto.randomUUID()
+      await db.timeBlocks.add({
+        id: archivedBlockId,
+        dayTemplateId,
+        categoryId: null,
+        startTime: '09:00',
+        endTime: '10:00',
+        archived: true,
+      })
+      const plannedDayId = crypto.randomUUID()
+      await db.plannedDays.add({ id: plannedDayId, date: '2026-07-06', dayTemplateId })
+      const completedTaskId = crypto.randomUUID()
+      await db.tasks.add({
+        id: completedTaskId,
+        title: 'Rapport déjà rendu',
+        status: 'completed',
+        createdAt: new Date().toISOString(),
+        plannedDayId,
+        timeBlockId: archivedBlockId,
+      })
+
+      render(<WeekView />)
+      const taskEl = await screen.findByText('Rapport déjà rendu')
+      const mondayRow = taskEl.closest('li.week-view__day')
+      expect(within(mondayRow).getByText('Tâches sans plage horaire')).toBeInTheDocument()
+
+      const task = await db.tasks.get(completedTaskId)
+      expect(task).toMatchObject({ plannedDayId, timeBlockId: archivedBlockId, status: 'completed' })
     })
   })
 })

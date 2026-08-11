@@ -24,6 +24,8 @@ lastReconciled: 2026-08-07
 > **Resynchronisé le 2026-08-10** suite à la vérification de préparation à l'implémentation du même jour. Badges d'en-tête Epic 4 et Epic 5 corrigés `in-progress` → `done` (en retard sur leurs propres stories, toutes `[DONE]` depuis le 2026-08-07/08). Story 6.1 corrigée `[BACKLOG]` → `[READY-FOR-DEV]` pour concorder avec son fichier de story dédié et `sprint-status.yaml`.
 >
 > **Resynchronisé le 2026-08-10 (soir).** Story 6.1 implémentée puis passée en revue de code : `[READY-FOR-DEV]` → `[IN-PROGRESS]` (3 correctifs et 1 décision produit — rétention des données à la suppression — restent à traiter avant clôture, cf. fichier de story dédié § Review Findings ; `sprint-status.yaml` = `in-progress`). Epic 6 sorti du `backlog` → `in-progress` (transition automatique manquée à la création du fichier de story, corrigée ici). Note de l'AC d'accessibilité mise à jour : le chemin de retrait pour une tâche « Jour entier » est désormais livré et n'a soulevé aucun constat en revue ; seule la question de fond (grille interactive vs retrait des deux points d'entrée) reste une décision produit distincte, toujours ouverte.
+>
+> **Resynchronisé le 2026-08-11.** Le 4ᵉ et dernier finding de revue de la Story 6.1 est traité : Soft Delete (`archived: true`) sur `dayTemplates`/`timeBlocks`/`plannedDays`, préservant l'historique des tâches déjà terminées. `sprint-status.yaml` = `review` (les 4 correctifs sont désormais résolus, en attente de code-review). Corrige au passage, en le fermant, l'action item de longue date de la rétro Epic 3 sur les orphelins `plannedDayId` (re-signalé 3 fois depuis la Story 3.2).
 
 ## Requirements Inventory
 

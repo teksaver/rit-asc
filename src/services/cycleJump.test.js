@@ -205,6 +205,58 @@ describe('executeCycleJump', () => {
     expect(task.timeBlockId).toBe(timeBlockId)
   })
 
+  it("n'utilise jamais une plage horaire archivée comme cible de repositionnement (Story 6.1, soft delete)", async () => {
+    const categoryId = await makeCategory()
+    const dayTemplateId = await makeDayTemplate()
+    // Seule plage de la catégorie sur le jour futur, mais archivée : ne doit
+    // plus être proposée, même si elle correspond exactement à la catégorie.
+    await db.timeBlocks.add({
+      id: crypto.randomUUID(),
+      dayTemplateId,
+      categoryId,
+      startTime: '09:00',
+      endTime: '12:00',
+      archived: true,
+    })
+    const pastPlannedDayId = await makePlannedDay({ date: '2026-07-05', dayTemplateId })
+    await makePlannedDay({ date: '2026-07-07', dayTemplateId })
+    const taskId = await makeTask({
+      priority: 'should',
+      categoryId,
+      plannedDayId: pastPlannedDayId,
+      timeBlockId: null,
+    })
+
+    await executeCycleJump(db, '2026-07-06')
+
+    const task = await db.tasks.get(taskId)
+    expect(task.plannedDayId).toBe(UNASSIGNED_PLANNED_DAY_ID)
+    expect(task.timeBlockId).toBeNull()
+  })
+
+  it("n'utilise jamais un plannedDay archivé comme cible de repositionnement (Story 6.1, soft delete)", async () => {
+    const categoryId = await makeCategory()
+    const dayTemplateId = await makeDayTemplate()
+    const timeBlockId = await makeTimeBlock({ dayTemplateId, categoryId })
+    const pastPlannedDayId = await makePlannedDay({ date: '2026-07-05', dayTemplateId })
+    // Journée la plus proche chronologiquement, mais archivée : doit être
+    // ignorée au profit de la suivante, plus tardive, qui reste valide.
+    await db.plannedDays.add({ id: crypto.randomUUID(), date: '2026-07-07', dayTemplateId, archived: true })
+    const laterPlannedDayId = await makePlannedDay({ date: '2026-07-09', dayTemplateId })
+    const taskId = await makeTask({
+      priority: 'should',
+      categoryId,
+      plannedDayId: pastPlannedDayId,
+      timeBlockId,
+    })
+
+    await executeCycleJump(db, '2026-07-06')
+
+    const task = await db.tasks.get(taskId)
+    expect(task.plannedDayId).toBe(laterPlannedDayId)
+    expect(task.timeBlockId).toBe(timeBlockId)
+  })
+
   it('avale silencieusement une erreur de transaction sans jamais la laisser remonter', async () => {
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     const transactionError = new Error('échec simulé de la transaction Dexie')

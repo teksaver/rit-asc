@@ -39,8 +39,17 @@ export function TodayView() {
     }
   }, [])
 
+  // Un `plannedDay` archivé (Story 6.1 : suppression d'une Journée Type =
+  // archivage, pas suppression physique) doit se comporter exactement comme
+  // avant le soft delete, quand la ligne était supprimée — traité comme
+  // "aucune journée planifiée aujourd'hui", pas comme une journée valide.
   const plannedDay = useLiveQuery(
-    () => db.plannedDays.where('date').equals(todayISO).first().then((result) => result ?? null),
+    () =>
+      db.plannedDays
+        .where('date')
+        .equals(todayISO)
+        .first()
+        .then((result) => (result && !result.archived ? result : null)),
     [todayISO],
   )
   const dayTemplate = useLiveQuery(
@@ -84,9 +93,9 @@ export function TodayView() {
 
   const sortedTimeBlocks = useMemo(
     () =>
-      [...timeBlocks].sort((a, b) =>
-        a.startTime < b.startTime ? -1 : a.startTime > b.startTime ? 1 : 0,
-      ),
+      timeBlocks
+        .filter((block) => !block.archived)
+        .sort((a, b) => (a.startTime < b.startTime ? -1 : a.startTime > b.startTime ? 1 : 0)),
     [timeBlocks],
   )
   const timeBlockIds = useMemo(() => new Set(sortedTimeBlocks.map((block) => block.id)), [sortedTimeBlocks])

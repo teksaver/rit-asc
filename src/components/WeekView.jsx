@@ -388,7 +388,7 @@ export function WeekView() {
     setPlanError(null)
     let sourceWeekWasEmpty = false
     try {
-      await db.transaction('rw', db.plannedDays, async () => {
+      await db.transaction('rw', db.plannedDays, db.tasks, async () => {
         // Les deux semaines sont relues ici, et non reprises des snapshots
         // `useLiveQuery` : même raison que dans `upsertPlannedDay`. On écrit en
         // direct plutôt que de repasser par `upsertPlannedDay`, qui relirait la
@@ -425,7 +425,17 @@ export function WeekView() {
               dayTemplateId: current.dayTemplateId,
             })
           } else if (existingNext) {
-            await db.plannedDays.delete(existingNext.id)
+            // Archivé plutôt que supprimé : une tâche déjà terminée qui
+            // référence ce `plannedDay` garde sa référence intacte. Les
+            // tâches non terminées reviennent au Dépôt — corrige l'orphelin
+            // `plannedDayId` pré-existant (action item Epic 3, absorbé ici
+            // avec le reste du soft delete de la Story 6.1).
+            await db.plannedDays.update(existingNext.id, { archived: true })
+            await db.tasks
+              .where('plannedDayId')
+              .equals(existingNext.id)
+              .and((task) => task.status !== 'completed')
+              .modify({ plannedDayId: UNASSIGNED_PLANNED_DAY_ID, timeBlockId: null })
           }
         }
       })
@@ -517,6 +527,12 @@ export function WeekView() {
     categories === undefined ||
     plannedTasks === undefined
 
+  // Résolution de référence (nom d'un modèle déjà assigné à un jour) : ne
+  // filtre PAS les modèles archivés. Un `plannedDay` non archivé ne pointe
+  // jamais vers un `dayTemplateId` archivé (les deux s'archivent ensemble,
+  // atomiquement, dans `performArchiveDayTemplate` — ConfigurationView.jsx),
+  // et l'affichage d'une semaine passée doit continuer à résoudre le nom
+  // même après archivage.
   const dayTemplatesById = (dayTemplates ?? []).reduce((acc, template) => {
     acc[template.id] = template
     return acc
@@ -525,11 +541,19 @@ export function WeekView() {
     acc[category.id] = category
     return acc
   }, {})
-  const plannedDaysByDate = (plannedDays ?? []).reduce((acc, plannedDay) => {
+  // Sélection ("pick-list") : les modèles archivés ne doivent plus pouvoir
+  // être choisis pour une nouvelle assignation.
+  const activeDayTemplates = (dayTemplates ?? []).filter((template) => !template.archived)
+  // Un `plannedDay` archivé doit s'afficher comme non planifié — c'est
+  // exactement le rôle qu'il jouait avant le soft delete, quand la ligne
+  // était supprimée plutôt qu'archivée (Story 6.1).
+  const activePlannedDays = (plannedDays ?? []).filter((plannedDay) => !plannedDay.archived)
+  const activeNextWeekPlannedDays = (nextWeekPlannedDays ?? []).filter((plannedDay) => !plannedDay.archived)
+  const plannedDaysByDate = activePlannedDays.reduce((acc, plannedDay) => {
     acc[plannedDay.date] = plannedDay
     return acc
   }, {})
-  const nextWeekPlannedDaysByDate = (nextWeekPlannedDays ?? []).reduce((acc, plannedDay) => {
+  const nextWeekPlannedDaysByDate = activeNextWeekPlannedDays.reduce((acc, plannedDay) => {
     acc[plannedDay.date] = plannedDay
     return acc
   }, {})
@@ -540,7 +564,7 @@ export function WeekView() {
     return acc
   }, {})
 
-  const hasAnyPlannedDay = (plannedDays ?? []).length > 0
+  const hasAnyPlannedDay = activePlannedDays.length > 0
 
   // Alternative accessible au glisser-déposer (clavier/lecteur d'écran) :
   // toutes les plages de la semaine affichée, tous jours confondus. Inclut
@@ -553,7 +577,7 @@ export function WeekView() {
     if (!plannedDay) return []
     const dayLabel = formatDayLabel(date)
     const blockOptions = [...(timeBlocks ?? [])]
-      .filter((block) => block.dayTemplateId === plannedDay.dayTemplateId)
+      .filter((block) => block.dayTemplateId === plannedDay.dayTemplateId && !block.archived)
       .sort(sortByStartTime)
       .map((block) => ({
         id: dropKeyFor(plannedDay.id, block.id),
@@ -706,7 +730,7 @@ export function WeekView() {
               const template = plannedDay ? dayTemplatesById[plannedDay.dayTemplateId] : null
               const dayBlocks = plannedDay
                 ? [...timeBlocks]
-                    .filter((block) => block.dayTemplateId === plannedDay.dayTemplateId)
+                    .filter((block) => block.dayTemplateId === plannedDay.dayTemplateId && !block.archived)
                     .sort(sortByStartTime)
                 : []
               const dayTasks = plannedDay ? (tasksByPlannedDayId[plannedDay.id] ?? []) : []
@@ -806,7 +830,7 @@ export function WeekView() {
                         }
                       >
                         <option value="">Choisir…</option>
-                        {(dayTemplates ?? []).map((dayTemplate) => (
+                        {activeDayTemplates.map((dayTemplate) => (
                           <option key={dayTemplate.id} value={dayTemplate.id}>
                             {dayTemplate.name}
                           </option>

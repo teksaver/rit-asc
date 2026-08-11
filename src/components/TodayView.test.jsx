@@ -584,4 +584,41 @@ describe('TodayView', () => {
       ).toBeInTheDocument()
     })
   })
+
+  describe('Soft delete des Journées Types et Plages Horaires (Story 6.1)', () => {
+    it('traite un plannedDay archivé aujourd’hui comme "aucune journée planifiée"', async () => {
+      const dayTemplateId = crypto.randomUUID()
+      await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+      await db.plannedDays.add({ id: crypto.randomUUID(), date: '2026-07-06', dayTemplateId, archived: true })
+
+      render(<TodayView />)
+
+      expect(
+        await screen.findByText("Aucune journée n'est planifiée pour aujourd'hui. Prenez un instant pour organiser la vôtre."),
+      ).toBeInTheDocument()
+    })
+
+    it('n’affiche pas une plage horaire archivée dans le programme du jour', async () => {
+      const dayTemplateId = crypto.randomUUID()
+      await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+      const activeBlockId = crypto.randomUUID()
+      await db.timeBlocks.bulkAdd([
+        { id: activeBlockId, dayTemplateId, categoryId: null, startTime: '09:00', endTime: '10:00' },
+        {
+          id: crypto.randomUUID(),
+          dayTemplateId,
+          categoryId: null,
+          startTime: '14:00',
+          endTime: '15:00',
+          archived: true,
+        },
+      ])
+      await db.plannedDays.add({ id: crypto.randomUUID(), date: '2026-07-06', dayTemplateId })
+
+      render(<TodayView />)
+
+      expect(await screen.findByText(/09:00.*10:00/)).toBeInTheDocument()
+      expect(screen.queryByText(/14:00.*15:00/)).not.toBeInTheDocument()
+    })
+  })
 })

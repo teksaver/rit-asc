@@ -686,7 +686,7 @@ describe('ConfigurationView', () => {
       expect(template).toMatchObject({ name: 'Télétravail' })
     })
 
-    it('supprime une journée type avec cascade : plages, journées planifiées, et remise au Dépôt des tâches affectées', async () => {
+    it('supprime (archive) une journée type avec cascade : plages, journées planifiées, et remise au Dépôt des tâches non terminées', async () => {
       const dayTemplateId = crypto.randomUUID()
       await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
       const categoryId = crypto.randomUUID()
@@ -715,15 +715,110 @@ describe('ConfigurationView', () => {
       fireEvent.click(within(dialog).getByRole('button', { name: 'Supprimer' }))
 
       await waitFor(async () => {
-        expect(await db.dayTemplates.get(dayTemplateId)).toBeUndefined()
+        const template = await db.dayTemplates.get(dayTemplateId)
+        expect(template).toMatchObject({ archived: true })
       })
-      expect(await db.timeBlocks.get(timeBlockId)).toBeUndefined()
-      expect(await db.plannedDays.get(plannedDayId)).toBeUndefined()
+      // Archivées, pas supprimées : la ligne existe toujours (référence
+      // toujours résoluble pour l'historique), elle porte juste `archived`.
+      expect(await db.timeBlocks.get(timeBlockId)).toMatchObject({ archived: true })
+      expect(await db.plannedDays.get(plannedDayId)).toMatchObject({ archived: true })
       const updatedTask = await db.tasks.get(taskId)
       expect(updatedTask).toMatchObject({ plannedDayId: UNASSIGNED_PLANNED_DAY_ID, timeBlockId: null })
       // Le modèle supprimé était sélectionné : son panneau de plages ne doit
       // plus rester affiché derrière un `selectedDayTemplateId` périmé.
       expect(screen.queryByText(/Plages horaires — Télétravail/)).not.toBeInTheDocument()
+    })
+
+    it('archive une journée type sans jamais toucher aux tâches déjà terminées qui la référencent', async () => {
+      const dayTemplateId = crypto.randomUUID()
+      await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+      const categoryId = crypto.randomUUID()
+      await db.categories.add({ id: categoryId, name: 'Travail', color: '#BFDBFE' })
+      const timeBlockId = crypto.randomUUID()
+      await db.timeBlocks.add({ id: timeBlockId, dayTemplateId, categoryId, startTime: '09:00', endTime: '12:00' })
+      const plannedDayId = crypto.randomUUID()
+      await db.plannedDays.add({ id: plannedDayId, date: '2026-08-01', dayTemplateId })
+      const completedTaskId = crypto.randomUUID()
+      await db.tasks.add({
+        id: completedTaskId,
+        title: 'Rapport déjà rendu',
+        status: 'completed',
+        createdAt: new Date().toISOString(),
+        plannedDayId,
+        timeBlockId,
+      })
+      const pendingTaskId = crypto.randomUUID()
+      await db.tasks.add({
+        id: pendingTaskId,
+        title: 'Tâche encore en attente',
+        status: 'planned',
+        createdAt: new Date().toISOString(),
+        plannedDayId,
+        timeBlockId,
+      })
+
+      render(<ConfigurationView />)
+      fireEvent.click(await screen.findByRole('option', { name: 'Télétravail' }))
+      await screen.findByText('09:00 – 12:00')
+
+      fireEvent.click(screen.getByRole('button', { name: 'Supprimer Télétravail' }))
+      const dialog = deleteConfirmDialog()
+      await waitFor(() => expect(dialog.open).toBe(true))
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Supprimer' }))
+
+      await waitFor(async () => {
+        const template = await db.dayTemplates.get(dayTemplateId)
+        expect(template).toMatchObject({ archived: true })
+      })
+
+      // La tâche déjà terminée garde EXACTEMENT sa référence d'origine — son
+      // historique n'est jamais réécrit, même si la journée/plage qu'elle
+      // référence est désormais archivée.
+      const completedTask = await db.tasks.get(completedTaskId)
+      expect(completedTask).toMatchObject({ plannedDayId, timeBlockId, status: 'completed' })
+
+      // La tâche encore en attente, elle, revient au Dépôt normalement.
+      const pendingTask = await db.tasks.get(pendingTaskId)
+      expect(pendingTask).toMatchObject({ plannedDayId: UNASSIGNED_PLANNED_DAY_ID, timeBlockId: null })
+    })
+
+    it('n’affiche plus une journée type archivée dans la liste de gestion', async () => {
+      const dayTemplateId = crypto.randomUUID()
+      await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+
+      render(<ConfigurationView />)
+      await screen.findByRole('option', { name: 'Télétravail' })
+
+      fireEvent.click(screen.getByRole('button', { name: 'Supprimer Télétravail' }))
+      const dialog = deleteConfirmDialog()
+      await waitFor(() => expect(dialog.open).toBe(true))
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Supprimer' }))
+
+      await waitFor(() =>
+        expect(screen.queryByRole('option', { name: 'Télétravail' })).not.toBeInTheDocument(),
+      )
+      expect(await screen.findByText('Aucune journée type pour le moment.')).toBeInTheDocument()
+    })
+
+    it('n’affiche plus une plage horaire archivée dans la liste de gestion', async () => {
+      const dayTemplateId = crypto.randomUUID()
+      await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+      const categoryId = crypto.randomUUID()
+      await db.categories.add({ id: categoryId, name: 'Travail', color: '#BFDBFE' })
+      const blockId = crypto.randomUUID()
+      await db.timeBlocks.add({ id: blockId, dayTemplateId, categoryId, startTime: '09:00', endTime: '12:00' })
+
+      render(<ConfigurationView />)
+      fireEvent.click(await screen.findByRole('option', { name: 'Télétravail' }))
+      await screen.findByText('09:00 – 12:00')
+
+      fireEvent.click(screen.getByRole('button', { name: 'Supprimer la plage 09:00 – 12:00' }))
+      const dialog = deleteConfirmDialog()
+      await waitFor(() => expect(dialog.open).toBe(true))
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Supprimer' }))
+
+      await waitFor(() => expect(screen.queryByText('09:00 – 12:00')).not.toBeInTheDocument())
+      expect(await screen.findByText('Aucune plage horaire pour le moment.')).toBeInTheDocument()
     })
 
     it("les verrous d'édition/suppression sont scopés par élément : supprimer un modèle ne bloque pas les autres", async () => {
@@ -734,7 +829,7 @@ describe('ConfigurationView', () => {
         { id: templateBId, name: 'Modèle B' },
       ])
       let resolveDelete
-      vi.spyOn(db.dayTemplates, 'delete').mockImplementationOnce(
+      vi.spyOn(db.dayTemplates, 'update').mockImplementationOnce(
         () =>
           new Promise((resolve) => {
             resolveDelete = resolve
@@ -844,7 +939,7 @@ describe('ConfigurationView', () => {
       expect(block).toMatchObject({ startTime: '09:00', endTime: '12:00' })
     })
 
-    it('supprime une plage horaire ; les tâches qui y étaient affectées restent dans leur journée, sans plage', async () => {
+    it('supprime (archive) une plage horaire ; les tâches non terminées qui y étaient affectées restent dans leur journée, sans plage', async () => {
       const dayTemplateId = crypto.randomUUID()
       await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
       const categoryId = crypto.randomUUID()
@@ -873,10 +968,47 @@ describe('ConfigurationView', () => {
       fireEvent.click(within(dialog).getByRole('button', { name: 'Supprimer' }))
 
       await waitFor(async () => {
-        expect(await db.timeBlocks.get(blockId)).toBeUndefined()
+        const block = await db.timeBlocks.get(blockId)
+        expect(block).toMatchObject({ archived: true })
       })
       const updatedTask = await db.tasks.get(taskId)
       expect(updatedTask).toMatchObject({ plannedDayId, timeBlockId: null })
+    })
+
+    it('archive une plage horaire sans jamais toucher au timeBlockId d’une tâche déjà terminée', async () => {
+      const dayTemplateId = crypto.randomUUID()
+      await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+      const categoryId = crypto.randomUUID()
+      await db.categories.add({ id: categoryId, name: 'Travail', color: '#BFDBFE' })
+      const blockId = crypto.randomUUID()
+      await db.timeBlocks.add({ id: blockId, dayTemplateId, categoryId, startTime: '09:00', endTime: '12:00' })
+      const plannedDayId = crypto.randomUUID()
+      await db.plannedDays.add({ id: plannedDayId, date: '2026-08-01', dayTemplateId })
+      const completedTaskId = crypto.randomUUID()
+      await db.tasks.add({
+        id: completedTaskId,
+        title: 'Rapport déjà rendu',
+        status: 'completed',
+        createdAt: new Date().toISOString(),
+        plannedDayId,
+        timeBlockId: blockId,
+      })
+
+      render(<ConfigurationView />)
+      fireEvent.click(await screen.findByRole('option', { name: 'Télétravail' }))
+      await screen.findByText('09:00 – 12:00')
+
+      fireEvent.click(screen.getByRole('button', { name: 'Supprimer la plage 09:00 – 12:00' }))
+      const dialog = deleteConfirmDialog()
+      await waitFor(() => expect(dialog.open).toBe(true))
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Supprimer' }))
+
+      await waitFor(async () => {
+        const block = await db.timeBlocks.get(blockId)
+        expect(block).toMatchObject({ archived: true })
+      })
+      const completedTask = await db.tasks.get(completedTaskId)
+      expect(completedTask).toMatchObject({ plannedDayId, timeBlockId: blockId, status: 'completed' })
     })
 
     it("les verrous d'édition/suppression de plages sont scopés par élément", async () => {
@@ -891,7 +1023,7 @@ describe('ConfigurationView', () => {
         { id: blockBId, dayTemplateId, categoryId, startTime: '14:00', endTime: '15:00' },
       ])
       let resolveDelete
-      vi.spyOn(db.timeBlocks, 'delete').mockImplementationOnce(
+      vi.spyOn(db.timeBlocks, 'update').mockImplementationOnce(
         () =>
           new Promise((resolve) => {
             resolveDelete = resolve

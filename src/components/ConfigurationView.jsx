@@ -156,9 +156,9 @@ export function ConfigurationView() {
     }
   }, [pendingDelete])
 
-  const dayTemplates = useLiveQuery(() => db.dayTemplates.toArray(), [], [])
+  const allDayTemplates = useLiveQuery(() => db.dayTemplates.toArray(), [], [])
   const categories = useLiveQuery(() => db.categories.toArray(), [], [])
-  const timeBlocks = useLiveQuery(
+  const allTimeBlocks = useLiveQuery(
     () =>
       selectedDayTemplateId
         ? db.timeBlocks.where('dayTemplateId').equals(selectedDayTemplateId).toArray()
@@ -166,6 +166,13 @@ export function ConfigurationView() {
     [selectedDayTemplateId],
     [],
   )
+
+  // Un modèle/une plage "supprimé" est en réalité archivé (`archived: true`),
+  // pas effacé — les tâches déjà terminées qui le référencent gardent une
+  // référence valide (cf. `performArchiveDayTemplate`/`performArchiveTimeBlock`
+  // plus bas). Cette vue de gestion ne doit toutefois plus les proposer.
+  const dayTemplates = allDayTemplates.filter((template) => !template.archived)
+  const timeBlocks = allTimeBlocks.filter((block) => !block.archived)
 
   const categoriesMap = categories.reduce((acc, category) => {
     acc[category.id] = category
@@ -401,27 +408,39 @@ export function ConfigurationView() {
     }
   }
 
-  // Suppression d'une Plage Horaire : les tâches qui y étaient affectées
-  // restent dans leur journée mais perdent leur plage (`timeBlockId: null`).
-  const performDeleteTimeBlock = (blockId) =>
+  // Suppression d'une Plage Horaire = archivage (`archived: true`), pas
+  // suppression physique : une tâche déjà TERMINÉE dans cette plage garde sa
+  // référence intacte (`timeBlockId` toujours résoluble) pour ne jamais
+  // réécrire l'historique. Seules les tâches non terminées perdent leur
+  // plage (`timeBlockId: null`) — la journée, elle, reste inchangée.
+  const performArchiveTimeBlock = (blockId) =>
     db.transaction('rw', db.timeBlocks, db.tasks, async () => {
-      await db.timeBlocks.delete(blockId)
-      await db.tasks.where('timeBlockId').equals(blockId).modify({ timeBlockId: null })
+      await db.timeBlocks.update(blockId, { archived: true })
+      await db.tasks
+        .where('timeBlockId')
+        .equals(blockId)
+        .and((task) => task.status !== 'completed')
+        .modify({ timeBlockId: null })
     })
 
-  // Suppression d'une Journée Type : cascade stricte sur ses plages horaires
-  // et les `PlannedDay` qui l'utilisent, et remise au Dépôt des tâches
-  // affectées à ces journées planifiées (aucun orphelin `plannedDayId`).
-  const performDeleteDayTemplate = (dayTemplateId) =>
+  // Suppression d'une Journée Type = archivage en cascade (`archived: true`)
+  // sur ses plages horaires et les `PlannedDay` qui l'utilisent — jamais de
+  // suppression physique, pour ne pas corrompre l'historique des tâches déjà
+  // terminées qui les référencent encore. Seules les tâches NON terminées
+  // sont remises au Dépôt (aucun orphelin `plannedDayId` parmi celles-ci) ;
+  // une tâche déjà terminée garde sa référence, désormais vers des lignes
+  // archivées mais toujours résolubles.
+  const performArchiveDayTemplate = (dayTemplateId) =>
     db.transaction('rw', db.dayTemplates, db.timeBlocks, db.plannedDays, db.tasks, async () => {
       const plannedDayIds = await db.plannedDays.where('dayTemplateId').equals(dayTemplateId).primaryKeys()
-      await db.dayTemplates.delete(dayTemplateId)
-      await db.timeBlocks.where('dayTemplateId').equals(dayTemplateId).delete()
-      await db.plannedDays.where('dayTemplateId').equals(dayTemplateId).delete()
+      await db.dayTemplates.update(dayTemplateId, { archived: true })
+      await db.timeBlocks.where('dayTemplateId').equals(dayTemplateId).modify({ archived: true })
+      await db.plannedDays.where('dayTemplateId').equals(dayTemplateId).modify({ archived: true })
       if (plannedDayIds.length > 0) {
         await db.tasks
           .where('plannedDayId')
           .anyOf(plannedDayIds)
+          .and((task) => task.status !== 'completed')
           .modify({ plannedDayId: UNASSIGNED_PLANNED_DAY_ID, timeBlockId: null })
       }
     })
@@ -466,10 +485,10 @@ export function ConfigurationView() {
     setIds(new Set(idsRef.current))
     try {
       if (kind === 'template') {
-        await performDeleteDayTemplate(id)
+        await performArchiveDayTemplate(id)
         if (isMountedRef.current && selectedDayTemplateId === id) selectDayTemplate(null)
       } else {
-        await performDeleteTimeBlock(id)
+        await performArchiveTimeBlock(id)
       }
     } catch (err) {
       console.error(err)
@@ -978,8 +997,8 @@ export function ConfigurationView() {
       >
         <p>
           {pendingDelete?.kind === 'template'
-            ? `Supprimer la journée type « ${pendingDelete.label} » ? Ses plages horaires seront supprimées et les tâches qui lui étaient affectées reviendront au Dépôt. Cette action est irréversible.`
-            : `Supprimer la plage horaire ${pendingDelete?.label ?? ''} ? Les tâches qui lui étaient affectées resteront dans leur journée, sans plage horaire. Cette action est irréversible.`}
+            ? `Supprimer la journée type « ${pendingDelete.label} » ? Ses plages horaires ne seront plus utilisables et les tâches en attente qui lui étaient affectées reviendront au Dépôt (l'historique des tâches déjà terminées est conservé). Cette action est irréversible.`
+            : `Supprimer la plage horaire ${pendingDelete?.label ?? ''} ? Les tâches en attente qui lui étaient affectées resteront dans leur journée, sans plage horaire (l'historique des tâches déjà terminées est conservé). Cette action est irréversible.`}
         </p>
         <div className="configuration-view__dialog-actions">
           <button type="button" onClick={closeDeleteConfirm}>

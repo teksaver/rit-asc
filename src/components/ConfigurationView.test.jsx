@@ -39,7 +39,7 @@ describe('ConfigurationView', () => {
     })
 
     expect(input).toHaveValue('')
-    expect(await screen.findByRole('option', { name: 'Télétravail', selected: true })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Télétravail', pressed: true })).toBeInTheDocument()
   })
 
   it('does not create a day template with an empty name', async () => {
@@ -61,7 +61,7 @@ describe('ConfigurationView', () => {
 
     render(<ConfigurationView />)
 
-    fireEvent.click(await screen.findByRole('option', { name: 'Télétravail' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
 
     fireEvent.change(screen.getByLabelText('Début'), { target: { value: '09:00' } })
     fireEvent.change(screen.getByLabelText('Fin'), { target: { value: '12:00' } })
@@ -91,7 +91,7 @@ describe('ConfigurationView', () => {
 
     render(<ConfigurationView />)
 
-    fireEvent.click(await screen.findByRole('option', { name: 'Télétravail' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
 
     fireEvent.change(screen.getByLabelText('Début'), { target: { value: '09:00' } })
     fireEvent.change(screen.getByLabelText('Fin'), { target: { value: '09:00' } })
@@ -105,30 +105,13 @@ describe('ConfigurationView', () => {
     expect(blocks).toHaveLength(0)
   })
 
-  it('accepts a time block that crosses midnight', async () => {
-    const dayTemplateId = crypto.randomUUID()
-    await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
-    const categoryId = crypto.randomUUID()
-    await db.categories.add({ id: categoryId, name: 'Travail', color: '#BFDBFE' })
-
-    render(<ConfigurationView />)
-
-    fireEvent.click(await screen.findByRole('option', { name: 'Télétravail' }))
-
-    fireEvent.change(screen.getByLabelText('Début'), { target: { value: '22:00' } })
-    fireEvent.change(screen.getByLabelText('Fin'), { target: { value: '01:00' } })
-    fireEvent.change(screen.getByLabelText('Catégorie'), { target: { value: categoryId } })
-    fireEvent.submit(screen.getByLabelText('Catégorie').closest('form'))
-
-    await waitFor(async () => {
-      const blocks = await db.timeBlocks.toArray()
-      expect(blocks).toHaveLength(1)
-      expect(blocks[0]).toMatchObject({ startTime: '22:00', endTime: '01:00' })
-    })
-    expect(await screen.findByText('22:00 – 01:00')).toBeInTheDocument()
-  })
-
-  it('rejects an overnight time block that overlaps an existing morning block', async () => {
+  // Depuis spec-6-1-corrections-findings-revue-3.md, le formulaire rejette
+  // désormais Début > Fin (cf. les tests dédiés plus bas) : on ne peut donc
+  // plus CRÉER une plage traversant minuit via l'UI. `toDaySegments`/
+  // `blocksOverlap` restent en revanche le filet de sécurité pour une plage
+  // de ce type déjà en base (import/donnée historique) — ce test vérifie
+  // qu'une telle ligne continue de s'afficher correctement.
+  it('affiche correctement une plage horaire historique qui traverse minuit', async () => {
     const dayTemplateId = crypto.randomUUID()
     await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
     const categoryId = crypto.randomUUID()
@@ -137,17 +120,41 @@ describe('ConfigurationView', () => {
       id: crypto.randomUUID(),
       dayTemplateId,
       categoryId,
-      startTime: '09:00',
-      endTime: '12:00',
+      startTime: '22:00',
+      endTime: '01:00',
     })
 
     render(<ConfigurationView />)
 
-    fireEvent.click(await screen.findByRole('option', { name: 'Télétravail' }))
-    await screen.findByText('09:00 – 12:00')
+    fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
 
-    fireEvent.change(screen.getByLabelText('Début'), { target: { value: '23:00' } })
-    fireEvent.change(screen.getByLabelText('Fin'), { target: { value: '10:00' } })
+    expect(await screen.findByText('22:00 – 01:00')).toBeInTheDocument()
+  })
+
+  // Même remarque : la plage traversant minuit ne peut plus être SAISIE via
+  // le formulaire, mais si elle existe déjà en base (import/donnée
+  // historique), le chevauchement avec une NOUVELLE plage valide (Début <
+  // Fin) doit toujours être détecté grâce à `toDaySegments`/`blocksOverlap`.
+  it('rejects a new time block that overlaps an existing overnight block', async () => {
+    const dayTemplateId = crypto.randomUUID()
+    await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+    const categoryId = crypto.randomUUID()
+    await db.categories.add({ id: categoryId, name: 'Travail', color: '#BFDBFE' })
+    await db.timeBlocks.add({
+      id: crypto.randomUUID(),
+      dayTemplateId,
+      categoryId,
+      startTime: '22:00',
+      endTime: '10:00',
+    })
+
+    render(<ConfigurationView />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
+    await screen.findByText('22:00 – 10:00')
+
+    fireEvent.change(screen.getByLabelText('Début'), { target: { value: '09:00' } })
+    fireEvent.change(screen.getByLabelText('Fin'), { target: { value: '11:00' } })
     fireEvent.change(screen.getByLabelText('Catégorie'), { target: { value: categoryId } })
     fireEvent.submit(screen.getByLabelText('Catégorie').closest('form'))
 
@@ -159,12 +166,17 @@ describe('ConfigurationView', () => {
   })
 
   it('disables the day template name input while a day template is being created', async () => {
-    const addSpy = vi.spyOn(db.dayTemplates, 'add')
-    let resolveAdd
-    addSpy.mockImplementationOnce(
-      () =>
+    // Retarde la transaction ENTIÈRE (archive+clone possible, vérification de
+    // doublon incluse), pas un sous-appel Dexie précis (`add`) : depuis que
+    // `createDayTemplate` ouvre sa propre transaction, retarder `add` seul
+    // laisserait la transaction ambiante Dexie se refermer prématurément
+    // pendant l'attente (`PrematureCommitError`).
+    const realTransaction = db.transaction.bind(db)
+    let resolveTransaction
+    vi.spyOn(db, 'transaction').mockImplementationOnce(
+      (...args) =>
         new Promise((resolve) => {
-          resolveAdd = resolve
+          resolveTransaction = () => resolve(realTransaction(...args))
         }),
     )
 
@@ -176,7 +188,7 @@ describe('ConfigurationView', () => {
 
     expect(input).toBeDisabled()
 
-    resolveAdd()
+    resolveTransaction()
     await waitFor(() => expect(input).not.toBeDisabled())
   })
 
@@ -214,7 +226,7 @@ describe('ConfigurationView', () => {
 
     render(<ConfigurationView />)
 
-    fireEvent.click(await screen.findByRole('option', { name: 'Télétravail' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
 
     const startInput = screen.getByLabelText('Début')
     const endInput = screen.getByLabelText('Fin')
@@ -242,7 +254,7 @@ describe('ConfigurationView', () => {
 
     render(<ConfigurationView />)
 
-    fireEvent.click(await screen.findByRole('option', { name: 'Télétravail' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
 
     const startInput = screen.getByLabelText('Début')
     const endInput = screen.getByLabelText('Fin')
@@ -277,7 +289,7 @@ describe('ConfigurationView', () => {
 
     render(<ConfigurationView />)
 
-    fireEvent.click(await screen.findByRole('option', { name: 'Télétravail' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
     await screen.findByText('09:00 – 12:00')
 
     fireEvent.change(screen.getByLabelText('Début'), { target: { value: '11:00' } })
@@ -450,12 +462,14 @@ describe('ConfigurationView', () => {
 
   describe('Assainissement des états asynchrones (Story 5.3)', () => {
     it('marque aria-busy sur le formulaire de journée type pendant sa création', async () => {
-      const addSpy = vi.spyOn(db.dayTemplates, 'add')
-      let resolveAdd
-      addSpy.mockImplementationOnce(
-        () =>
+      // Cf. le test « disables the day template name input... » plus haut :
+      // retarder la transaction entière, pas `add` seul.
+      const realTransaction = db.transaction.bind(db)
+      let resolveTransaction
+      vi.spyOn(db, 'transaction').mockImplementationOnce(
+        (...args) =>
           new Promise((resolve) => {
-            resolveAdd = resolve
+            resolveTransaction = () => resolve(realTransaction(...args))
           }),
       )
 
@@ -468,7 +482,7 @@ describe('ConfigurationView', () => {
 
       expect(form).toHaveAttribute('aria-busy', 'true')
 
-      resolveAdd()
+      resolveTransaction()
       await waitFor(() => expect(form).not.toHaveAttribute('aria-busy', 'true'))
     })
 
@@ -488,7 +502,7 @@ describe('ConfigurationView', () => {
       )
 
       render(<ConfigurationView />)
-      fireEvent.click(await screen.findByRole('option', { name: 'Télétravail' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
 
       const categorySelect = screen.getByLabelText('Catégorie')
       fireEvent.change(screen.getByLabelText('Début'), { target: { value: '09:00' } })
@@ -525,12 +539,14 @@ describe('ConfigurationView', () => {
     })
 
     it('ne tente pas de mettre à jour le state après démontage pendant la création d’une journée type', async () => {
-      const addSpy = vi.spyOn(db.dayTemplates, 'add')
-      let resolveAdd
-      addSpy.mockImplementationOnce(
-        () =>
+      // Cf. le test « disables the day template name input... » plus haut :
+      // retarder la transaction entière, pas `add` seul.
+      const realTransaction = db.transaction.bind(db)
+      let resolveTransaction
+      vi.spyOn(db, 'transaction').mockImplementationOnce(
+        (...args) =>
           new Promise((resolve) => {
-            resolveAdd = resolve
+            resolveTransaction = () => resolve(realTransaction(...args))
           }),
       )
       const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -541,7 +557,7 @@ describe('ConfigurationView', () => {
       fireEvent.submit(input.closest('form'))
 
       unmount()
-      resolveAdd()
+      resolveTransaction()
       await act(async () => {
         await Promise.resolve()
         await Promise.resolve()
@@ -598,24 +614,166 @@ describe('ConfigurationView', () => {
       return document.querySelector('dialog[aria-label="Confirmation de suppression"]')
     }
 
-    it('renomme une journée type existante', async () => {
+    it('renomme une journée type existante (archive+clone, jamais de mutation en place)', async () => {
       const dayTemplateId = crypto.randomUUID()
       await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
 
       render(<ConfigurationView />)
-      await screen.findByRole('option', { name: 'Télétravail' })
+      await screen.findByRole('button', { name: 'Télétravail' })
 
       fireEvent.click(screen.getByRole('button', { name: 'Modifier Télétravail' }))
       const input = screen.getByLabelText('Nouveau nom de la journée type')
       fireEvent.change(input, { target: { value: 'Bureau' } })
       fireEvent.submit(input.closest('form'))
 
+      // La ligne d'origine n'est jamais mutée : elle est archivée avec son
+      // nom d'origine intact (TodayView/WeekView résolvent le nom EN DIRECT
+      // via `dayTemplateId` — muter réécrirait l'affichage des journées déjà
+      // écoulées qui la référencent encore).
       await waitFor(async () => {
-        const template = await db.dayTemplates.get(dayTemplateId)
-        expect(template).toMatchObject({ name: 'Bureau' })
+        const original = await db.dayTemplates.get(dayTemplateId)
+        expect(original).toMatchObject({ archived: true, name: 'Télétravail' })
       })
-      expect(await screen.findByRole('option', { name: 'Bureau' })).toBeInTheDocument()
+      const allTemplates = await db.dayTemplates.toArray()
+      expect(allTemplates).toHaveLength(2)
+      const renamed = allTemplates.find((template) => template.id !== dayTemplateId)
+      expect(renamed).toMatchObject({ name: 'Bureau' })
+      expect(renamed.archived).toBeFalsy()
+
+      expect(await screen.findByRole('button', { name: 'Bureau' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Télétravail' })).not.toBeInTheDocument()
       expect(screen.queryByLabelText('Nouveau nom de la journée type')).not.toBeInTheDocument()
+    })
+
+    it('un renommage vers un nom inchangé n’écrit rien et referme le formulaire (no-op)', async () => {
+      const dayTemplateId = crypto.randomUUID()
+      await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+      const addSpy = vi.spyOn(db.dayTemplates, 'add')
+
+      render(<ConfigurationView />)
+      await screen.findByRole('button', { name: 'Télétravail' })
+
+      fireEvent.click(screen.getByRole('button', { name: 'Modifier Télétravail' }))
+      fireEvent.submit(screen.getByLabelText('Nouveau nom de la journée type').closest('form'))
+
+      await waitFor(() =>
+        expect(screen.queryByLabelText('Nouveau nom de la journée type')).not.toBeInTheDocument(),
+      )
+      // Rien à archiver ni à cloner : aucune nouvelle ligne n'est créée.
+      expect(addSpy).not.toHaveBeenCalled()
+      const allTemplates = await db.dayTemplates.toArray()
+      expect(allTemplates).toHaveLength(1)
+      expect(allTemplates[0]).toMatchObject({ id: dayTemplateId, name: 'Télétravail' })
+      expect(allTemplates[0].archived).toBeFalsy()
+    })
+
+    it('autorise un renommage vers un nom laissé libre par un renommage précédent (ligne archivée)', async () => {
+      const teletravailId = crypto.randomUUID()
+      const bureauId = crypto.randomUUID()
+      await db.dayTemplates.bulkAdd([
+        { id: teletravailId, name: 'Télétravail' },
+        { id: bureauId, name: 'Bureau' },
+      ])
+
+      render(<ConfigurationView />)
+      await screen.findByRole('button', { name: 'Télétravail' })
+
+      // "Télétravail" est renommé, son nom se libère (la ligne est archivée,
+      // pas supprimée — l'index Dexie unique qui l'aurait bloqué a été retiré
+      // en v11, cf. db.js).
+      fireEvent.click(screen.getByRole('button', { name: 'Modifier Télétravail' }))
+      fireEvent.change(screen.getByLabelText('Nouveau nom de la journée type'), { target: { value: 'Autre nom' } })
+      fireEvent.submit(screen.getByLabelText('Nouveau nom de la journée type').closest('form'))
+      await waitFor(async () => {
+        const original = await db.dayTemplates.get(teletravailId)
+        expect(original).toMatchObject({ archived: true })
+      })
+
+      // "Bureau" peut maintenant reprendre le nom "Télétravail".
+      fireEvent.click(screen.getByRole('button', { name: 'Modifier Bureau' }))
+      fireEvent.change(screen.getByLabelText('Nouveau nom de la journée type'), { target: { value: 'Télétravail' } })
+      fireEvent.submit(screen.getByLabelText('Nouveau nom de la journée type').closest('form'))
+
+      await waitFor(async () => {
+        const activeNames = (await db.dayTemplates.toArray())
+          .filter((template) => !template.archived)
+          .map((template) => template.name)
+          .sort()
+        expect(activeNames).toEqual(['Autre nom', 'Télétravail'])
+      })
+      expect(screen.queryByText('Une journée type porte déjà ce nom.')).not.toBeInTheDocument()
+    })
+
+    it('empêche deux soumissions quasi simultanées (renommage + création) de faire coexister deux modèles actifs de même nom', async () => {
+      // Preuve de la re-vérification ATOMIQUE à l'intérieur de la transaction
+      // (pas seulement la lecture rapide pré-transaction, qui lit un
+      // instantané pouvant être périmé) : les deux soumissions sont déclenchées
+      // dans le même tick, avant qu'aucun re-rendu ne puisse mettre à jour
+      // `dayTemplates` pour l'une au vu de l'écriture de l'autre. Sans la
+      // re-vérification dans la transaction, les deux passeraient leur
+      // vérification pré-transaction (aucune ne voit encore "Cible" comme nom
+      // actif) et les deux écriraient — c'est exactement le regression que
+      // l'index Dexie unique retiré en v11 empêchait structurellement.
+      const templateAId = crypto.randomUUID()
+      await db.dayTemplates.add({ id: templateAId, name: 'Modèle A' })
+
+      render(<ConfigurationView />)
+      await screen.findByRole('button', { name: 'Modèle A' })
+
+      fireEvent.click(screen.getByRole('button', { name: 'Modifier Modèle A' }))
+      fireEvent.change(screen.getByLabelText('Nouveau nom de la journée type'), { target: { value: 'Cible' } })
+      fireEvent.submit(screen.getByLabelText('Nouveau nom de la journée type').closest('form'))
+
+      const createInput = screen.getByLabelText('Nom de la journée type')
+      fireEvent.change(createInput, { target: { value: 'Cible' } })
+      fireEvent.submit(createInput.closest('form'))
+
+      await waitFor(async () => {
+        const active = (await db.dayTemplates.toArray()).filter((template) => !template.archived)
+        expect(active.filter((template) => template.name === 'Cible')).toHaveLength(1)
+      })
+      // Exactement une des deux soumissions doit avoir échoué avec le message
+      // de collision.
+      expect(await screen.findByText('Une journée type porte déjà ce nom.')).toBeInTheDocument()
+    })
+
+    it('rejette un renommage vers le nom d’un AUTRE modèle actif', async () => {
+      const templateAId = crypto.randomUUID()
+      const templateBId = crypto.randomUUID()
+      await db.dayTemplates.bulkAdd([
+        { id: templateAId, name: 'Modèle A' },
+        { id: templateBId, name: 'Modèle B' },
+      ])
+      const addSpy = vi.spyOn(db.dayTemplates, 'add')
+
+      render(<ConfigurationView />)
+      await screen.findByRole('button', { name: 'Modèle A' })
+
+      fireEvent.click(screen.getByRole('button', { name: 'Modifier Modèle A' }))
+      fireEvent.change(screen.getByLabelText('Nouveau nom de la journée type'), { target: { value: 'Modèle B' } })
+      fireEvent.submit(screen.getByLabelText('Nouveau nom de la journée type').closest('form'))
+
+      expect(await screen.findByText('Une journée type porte déjà ce nom.')).toBeInTheDocument()
+      expect(addSpy).not.toHaveBeenCalled()
+      const allTemplates = await db.dayTemplates.toArray()
+      expect(allTemplates).toHaveLength(2)
+      expect(allTemplates.find((template) => template.id === templateAId)).toMatchObject({ name: 'Modèle A' })
+      expect(screen.getByLabelText('Nouveau nom de la journée type')).toBeInTheDocument()
+    })
+
+    it('rejette la création d’une journée type dont le nom est déjà utilisé par un modèle actif', async () => {
+      await db.dayTemplates.add({ id: crypto.randomUUID(), name: 'Télétravail' })
+
+      render(<ConfigurationView />)
+      await screen.findByRole('button', { name: 'Télétravail' })
+
+      const input = screen.getByLabelText('Nom de la journée type')
+      fireEvent.change(input, { target: { value: 'Télétravail' } })
+      fireEvent.submit(input.closest('form'))
+
+      expect(await screen.findByText('Une journée type porte déjà ce nom.')).toBeInTheDocument()
+      const allTemplates = await db.dayTemplates.toArray()
+      expect(allTemplates).toHaveLength(1)
     })
 
     it('rejette un renommage avec un nom vide', async () => {
@@ -623,7 +781,7 @@ describe('ConfigurationView', () => {
       await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
 
       render(<ConfigurationView />)
-      await screen.findByRole('option', { name: 'Télétravail' })
+      await screen.findByRole('button', { name: 'Télétravail' })
 
       fireEvent.click(screen.getByRole('button', { name: 'Modifier Télétravail' }))
       fireEvent.change(screen.getByLabelText('Nouveau nom de la journée type'), { target: { value: '   ' } })
@@ -639,14 +797,14 @@ describe('ConfigurationView', () => {
       await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
 
       render(<ConfigurationView />)
-      await screen.findByRole('option', { name: 'Télétravail' })
+      await screen.findByRole('button', { name: 'Télétravail' })
 
       fireEvent.click(screen.getByRole('button', { name: 'Modifier Télétravail' }))
       fireEvent.change(screen.getByLabelText('Nouveau nom de la journée type'), { target: { value: 'Bureau' } })
       fireEvent.click(screen.getByRole('button', { name: 'Annuler' }))
 
       expect(screen.queryByLabelText('Nouveau nom de la journée type')).not.toBeInTheDocument()
-      expect(await screen.findByRole('option', { name: 'Télétravail' })).toBeInTheDocument()
+      expect(await screen.findByRole('button', { name: 'Télétravail' })).toBeInTheDocument()
       const template = await db.dayTemplates.get(dayTemplateId)
       expect(template.name).toBe('Télétravail')
     })
@@ -656,7 +814,7 @@ describe('ConfigurationView', () => {
       await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
 
       render(<ConfigurationView />)
-      await screen.findByRole('option', { name: 'Télétravail' })
+      await screen.findByRole('button', { name: 'Télétravail' })
 
       expect(deleteConfirmDialog().open).toBe(false)
       fireEvent.click(screen.getByRole('button', { name: 'Supprimer Télétravail' }))
@@ -673,7 +831,7 @@ describe('ConfigurationView', () => {
       await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
 
       render(<ConfigurationView />)
-      await screen.findByRole('option', { name: 'Télétravail' })
+      await screen.findByRole('button', { name: 'Télétravail' })
 
       fireEvent.click(screen.getByRole('button', { name: 'Supprimer Télétravail' }))
       const dialog = deleteConfirmDialog()
@@ -706,7 +864,7 @@ describe('ConfigurationView', () => {
       })
 
       render(<ConfigurationView />)
-      fireEvent.click(await screen.findByRole('option', { name: 'Télétravail' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
       await screen.findByText('09:00 – 12:00')
 
       fireEvent.click(screen.getByRole('button', { name: 'Supprimer Télétravail' }))
@@ -758,7 +916,7 @@ describe('ConfigurationView', () => {
       })
 
       render(<ConfigurationView />)
-      fireEvent.click(await screen.findByRole('option', { name: 'Télétravail' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
       await screen.findByText('09:00 – 12:00')
 
       fireEvent.click(screen.getByRole('button', { name: 'Supprimer Télétravail' }))
@@ -787,7 +945,7 @@ describe('ConfigurationView', () => {
       await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
 
       render(<ConfigurationView />)
-      await screen.findByRole('option', { name: 'Télétravail' })
+      await screen.findByRole('button', { name: 'Télétravail' })
 
       fireEvent.click(screen.getByRole('button', { name: 'Supprimer Télétravail' }))
       const dialog = deleteConfirmDialog()
@@ -795,7 +953,7 @@ describe('ConfigurationView', () => {
       fireEvent.click(within(dialog).getByRole('button', { name: 'Supprimer' }))
 
       await waitFor(() =>
-        expect(screen.queryByRole('option', { name: 'Télétravail' })).not.toBeInTheDocument(),
+        expect(screen.queryByRole('button', { name: 'Télétravail' })).not.toBeInTheDocument(),
       )
       expect(await screen.findByText('Aucune journée type pour le moment.')).toBeInTheDocument()
     })
@@ -809,7 +967,7 @@ describe('ConfigurationView', () => {
       await db.timeBlocks.add({ id: blockId, dayTemplateId, categoryId, startTime: '09:00', endTime: '12:00' })
 
       render(<ConfigurationView />)
-      fireEvent.click(await screen.findByRole('option', { name: 'Télétravail' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
       await screen.findByText('09:00 – 12:00')
 
       fireEvent.click(screen.getByRole('button', { name: 'Supprimer la plage 09:00 – 12:00' }))
@@ -837,7 +995,7 @@ describe('ConfigurationView', () => {
       )
 
       render(<ConfigurationView />)
-      await screen.findByRole('option', { name: 'Modèle A' })
+      await screen.findByRole('button', { name: 'Modèle A' })
 
       fireEvent.click(screen.getByRole('button', { name: 'Supprimer Modèle A' }))
       const dialog = deleteConfirmDialog()
@@ -860,7 +1018,7 @@ describe('ConfigurationView', () => {
       )
     })
 
-    it('édite une plage horaire existante (heure de début, fin et catégorie)', async () => {
+    it('édite une plage horaire existante (archive+clone, jamais de mutation en place)', async () => {
       const dayTemplateId = crypto.randomUUID()
       await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
       const categoryId = crypto.randomUUID()
@@ -871,7 +1029,7 @@ describe('ConfigurationView', () => {
       await db.timeBlocks.add({ id: blockId, dayTemplateId, categoryId, startTime: '09:00', endTime: '12:00' })
 
       render(<ConfigurationView />)
-      fireEvent.click(await screen.findByRole('option', { name: 'Télétravail' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
       await screen.findByText('09:00 – 12:00')
 
       fireEvent.click(screen.getByRole('button', { name: 'Modifier la plage 09:00 – 12:00' }))
@@ -883,12 +1041,85 @@ describe('ConfigurationView', () => {
       fireEvent.change(screen.getAllByLabelText('Catégorie')[0], { target: { value: newCategoryId } })
       fireEvent.submit(screen.getAllByLabelText('Catégorie')[0].closest('form'))
 
+      // La ligne d'origine n'est jamais mutée : elle est archivée avec ses
+      // horaires/catégorie d'origine intacts (une tâche déjà terminée qui la
+      // référence garde une valeur résoluble, jamais réécrite).
       await waitFor(async () => {
-        const block = await db.timeBlocks.get(blockId)
-        expect(block).toMatchObject({ startTime: '13:00', endTime: '15:00', categoryId: newCategoryId })
+        const original = await db.timeBlocks.get(blockId)
+        expect(original).toMatchObject({ archived: true, startTime: '09:00', endTime: '12:00', categoryId })
       })
+      const allBlocks = await db.timeBlocks.toArray()
+      const edited = allBlocks.find((block) => block.id !== blockId)
+      expect(edited).toMatchObject({
+        dayTemplateId,
+        startTime: '13:00',
+        endTime: '15:00',
+        categoryId: newCategoryId,
+      })
+      expect(edited.archived).toBeFalsy()
+
       expect(await screen.findByText('13:00 – 15:00')).toBeInTheDocument()
       expect(screen.queryByText('09:00 – 12:00')).not.toBeInTheDocument()
+    })
+
+    it('une tâche déjà terminée garde son timeBlockId d’origine après édition de la plage ; les tâches non terminées suivent le clone', async () => {
+      const dayTemplateId = crypto.randomUUID()
+      await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+      const categoryId = crypto.randomUUID()
+      await db.categories.add({ id: categoryId, name: 'Travail', color: '#BFDBFE' })
+      const newCategoryId = crypto.randomUUID()
+      await db.categories.add({ id: newCategoryId, name: 'Perso', color: '#FBCFE8' })
+      const blockId = crypto.randomUUID()
+      await db.timeBlocks.add({ id: blockId, dayTemplateId, categoryId, startTime: '08:00', endTime: '09:00' })
+      const completedTaskId = crypto.randomUUID()
+      await db.tasks.add({
+        id: completedTaskId,
+        title: 'Rapport déjà rendu',
+        status: 'completed',
+        createdAt: new Date().toISOString(),
+        plannedDayId: crypto.randomUUID(),
+        timeBlockId: blockId,
+      })
+      const pendingTaskId = crypto.randomUUID()
+      await db.tasks.add({
+        id: pendingTaskId,
+        title: 'Tâche encore en attente',
+        status: 'planned',
+        createdAt: new Date().toISOString(),
+        plannedDayId: crypto.randomUUID(),
+        timeBlockId: blockId,
+      })
+
+      render(<ConfigurationView />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
+      await screen.findByText('08:00 – 09:00')
+
+      fireEvent.click(screen.getByRole('button', { name: 'Modifier la plage 08:00 – 09:00' }))
+      fireEvent.change(screen.getAllByLabelText('Fin')[0], { target: { value: '10:00' } })
+      fireEvent.change(screen.getAllByLabelText('Catégorie')[0], { target: { value: newCategoryId } })
+      fireEvent.submit(screen.getAllByLabelText('Catégorie')[0].closest('form'))
+
+      await waitFor(async () => {
+        const original = await db.timeBlocks.get(blockId)
+        expect(original).toMatchObject({ archived: true, startTime: '08:00', endTime: '09:00', categoryId })
+      })
+
+      // La tâche terminée garde EXACTEMENT sa référence d'origine, vers la
+      // ligne désormais archivée mais toujours résoluble avec ses valeurs
+      // intactes — son historique n'est jamais réécrit.
+      const completedTask = await db.tasks.get(completedTaskId)
+      expect(completedTask).toMatchObject({ timeBlockId: blockId, status: 'completed' })
+
+      // La tâche encore en attente, elle, suit le clone.
+      const pendingTask = await db.tasks.get(pendingTaskId)
+      expect(pendingTask.timeBlockId).not.toBe(blockId)
+      const clonedBlock = await db.timeBlocks.get(pendingTask.timeBlockId)
+      expect(clonedBlock).toMatchObject({
+        dayTemplateId,
+        startTime: '08:00',
+        endTime: '10:00',
+        categoryId: newCategoryId,
+      })
     })
 
     it('enregistre une plage éditée avec ses horaires inchangés sans faux positif de chevauchement avec elle-même', async () => {
@@ -900,7 +1131,7 @@ describe('ConfigurationView', () => {
       await db.timeBlocks.add({ id: blockId, dayTemplateId, categoryId, startTime: '09:00', endTime: '12:00' })
 
       render(<ConfigurationView />)
-      fireEvent.click(await screen.findByRole('option', { name: 'Télétravail' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
       await screen.findByText('09:00 – 12:00')
 
       fireEvent.click(screen.getByRole('button', { name: 'Modifier la plage 09:00 – 12:00' }))
@@ -927,7 +1158,7 @@ describe('ConfigurationView', () => {
       await db.timeBlocks.add({ id: blockId, dayTemplateId, categoryId, startTime: '09:00', endTime: '12:00' })
 
       render(<ConfigurationView />)
-      fireEvent.click(await screen.findByRole('option', { name: 'Télétravail' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
       await screen.findByText('09:00 – 12:00')
 
       fireEvent.click(screen.getByRole('button', { name: 'Modifier la plage 09:00 – 12:00' }))
@@ -959,7 +1190,7 @@ describe('ConfigurationView', () => {
       })
 
       render(<ConfigurationView />)
-      fireEvent.click(await screen.findByRole('option', { name: 'Télétravail' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
       await screen.findByText('09:00 – 12:00')
 
       fireEvent.click(screen.getByRole('button', { name: 'Supprimer la plage 09:00 – 12:00' }))
@@ -995,7 +1226,7 @@ describe('ConfigurationView', () => {
       })
 
       render(<ConfigurationView />)
-      fireEvent.click(await screen.findByRole('option', { name: 'Télétravail' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
       await screen.findByText('09:00 – 12:00')
 
       fireEvent.click(screen.getByRole('button', { name: 'Supprimer la plage 09:00 – 12:00' }))
@@ -1031,7 +1262,7 @@ describe('ConfigurationView', () => {
       )
 
       render(<ConfigurationView />)
-      fireEvent.click(await screen.findByRole('option', { name: 'Télétravail' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
       await screen.findByText('09:00 – 10:00')
 
       fireEvent.click(screen.getByRole('button', { name: 'Supprimer la plage 09:00 – 10:00' }))
@@ -1066,7 +1297,7 @@ describe('ConfigurationView', () => {
         await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
 
         render(<ConfigurationView />)
-        await screen.findByRole('option', { name: 'Télétravail' })
+        await screen.findByRole('button', { name: 'Télétravail' })
 
         fireEvent.click(screen.getByRole('button', { name: 'Supprimer Télétravail' }))
         const dialog = deleteConfirmDialog()
@@ -1089,7 +1320,7 @@ describe('ConfigurationView', () => {
         await db.timeBlocks.add({ id: blockId, dayTemplateId, categoryId, startTime: '09:00', endTime: '12:00' })
 
         render(<ConfigurationView />)
-        fireEvent.click(await screen.findByRole('option', { name: 'Télétravail' }))
+        fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
         await screen.findByText('09:00 – 12:00')
 
         fireEvent.click(screen.getByRole('button', { name: 'Supprimer la plage 09:00 – 12:00' }))
@@ -1109,20 +1340,24 @@ describe('ConfigurationView', () => {
           { id: templateAId, name: 'Modèle A' },
           { id: templateBId, name: 'Modèle B' },
         ])
-        // Le mock retarde l'écriture SANS la remplacer : `resolveUpdate` déclenche
-        // la vraie mise à jour une fois appelé, pour prouver que la garde ne fait
-        // que retarder la fermeture de l'IHM, jamais l'écriture elle-même.
-        const realUpdate = db.dayTemplates.update.bind(db.dayTemplates)
-        let resolveUpdate
-        vi.spyOn(db.dayTemplates, 'update').mockImplementationOnce(
+        // Le mock retarde la transaction ENTIÈRE (archive+clone) SANS la
+        // remplacer : `resolveTransaction` déclenche la vraie transaction une
+        // fois appelé, pour prouver que la garde ne fait que retarder la
+        // fermeture de l'IHM, jamais l'écriture elle-même. On retarde l'ENTRÉE
+        // de la transaction, pas un appel Dexie à l'intérieur (`add`/`update`)
+        // : celui-ci ne serait invoqué qu'après l'opération précédente déjà en
+        // vol, un délai que le test ne contrôle pas.
+        const realTransaction = db.transaction.bind(db)
+        let resolveTransaction
+        vi.spyOn(db, 'transaction').mockImplementationOnce(
           (...args) =>
             new Promise((resolve) => {
-              resolveUpdate = () => resolve(realUpdate(...args))
+              resolveTransaction = () => resolve(realTransaction(...args))
             }),
         )
 
         render(<ConfigurationView />)
-        await screen.findByRole('option', { name: 'Modèle A' })
+        await screen.findByRole('button', { name: 'Modèle A' })
 
         // Renommage de A lancé, encore en vol...
         fireEvent.click(screen.getByRole('button', { name: 'Modifier Modèle A' }))
@@ -1136,14 +1371,21 @@ describe('ConfigurationView', () => {
         expect(screen.getByLabelText('Nouveau nom de la journée type')).toHaveValue('Modèle B')
 
         // La sauvegarde de A aboutit maintenant, en retard.
-        resolveUpdate()
+        resolveTransaction()
+        // Archive+clone : la ligne A d'origine est archivée avec son nom
+        // d'origine intact, pas mutée en "A renommé".
         await waitFor(async () => {
-          const templateA = await db.dayTemplates.get(templateAId)
-          expect(templateA).toMatchObject({ name: 'A renommé' })
+          const originalA = await db.dayTemplates.get(templateAId)
+          expect(originalA).toMatchObject({ archived: true, name: 'Modèle A' })
         })
+        const renamedA = (await db.dayTemplates.toArray()).find((template) => template.name === 'A renommé')
+        expect(renamedA).toBeDefined()
+        expect(renamedA.archived).toBeFalsy()
 
         // Le formulaire ouvert doit rester celui de B, avec sa valeur intacte —
-        // pas refermé par la fin (tardive) de la sauvegarde de A.
+        // pas refermé par la fin (tardive) de la sauvegarde de A. `editingTemplateId`
+        // pointait déjà vers B avant que la transaction de A n'aboutisse : ni la
+        // fermeture nominale ni le suivi de clone ne s'appliquent à B.
         expect(screen.getByLabelText('Nouveau nom de la journée type')).toBeInTheDocument()
         expect(screen.getByLabelText('Nouveau nom de la journée type')).toHaveValue('Modèle B')
       })
@@ -1159,19 +1401,20 @@ describe('ConfigurationView', () => {
           { id: blockAId, dayTemplateId, categoryId, startTime: '09:00', endTime: '10:00' },
           { id: blockBId, dayTemplateId, categoryId, startTime: '14:00', endTime: '15:00' },
         ])
-        // Retarde l'écriture sans la remplacer (cf. le test de renommage
-        // ci-dessus) : `resolveUpdate` déclenche la vraie mise à jour.
-        const realUpdate = db.timeBlocks.update.bind(db.timeBlocks)
-        let resolveUpdate
-        vi.spyOn(db.timeBlocks, 'update').mockImplementationOnce(
+        // Retarde la transaction entière sans la remplacer (cf. le test de
+        // renommage ci-dessus) : `resolveTransaction` déclenche la vraie
+        // transaction.
+        const realTransaction = db.transaction.bind(db)
+        let resolveTransaction
+        vi.spyOn(db, 'transaction').mockImplementationOnce(
           (...args) =>
             new Promise((resolve) => {
-              resolveUpdate = () => resolve(realUpdate(...args))
+              resolveTransaction = () => resolve(realTransaction(...args))
             }),
         )
 
         render(<ConfigurationView />)
-        fireEvent.click(await screen.findByRole('option', { name: 'Télétravail' }))
+        fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
         await screen.findByText('09:00 – 10:00')
 
         fireEvent.click(screen.getByRole('button', { name: 'Modifier la plage 09:00 – 10:00' }))
@@ -1182,11 +1425,17 @@ describe('ConfigurationView', () => {
         expect(screen.getAllByLabelText('Début')[0]).toHaveValue('14:00')
 
         // La sauvegarde de A (08:00) aboutit maintenant, en retard.
-        resolveUpdate()
+        resolveTransaction()
+        // Archive+clone : la plage A d'origine est archivée avec ses horaires
+        // d'origine intacts, pas mutée en 08:00-10:00.
         await waitFor(async () => {
-          const blockA = await db.timeBlocks.get(blockAId)
-          expect(blockA).toMatchObject({ startTime: '08:00', endTime: '10:00' })
+          const originalBlockA = await db.timeBlocks.get(blockAId)
+          expect(originalBlockA).toMatchObject({ archived: true, startTime: '09:00', endTime: '10:00' })
         })
+        const editedBlockA = (await db.timeBlocks.toArray()).find(
+          (block) => block.id !== blockAId && block.id !== blockBId,
+        )
+        expect(editedBlockA).toMatchObject({ startTime: '08:00', endTime: '10:00' })
 
         // Le formulaire ouvert doit rester celui de B, avec sa valeur intacte.
         expect(screen.getAllByLabelText('Début')[0]).toHaveValue('14:00')
@@ -1195,16 +1444,21 @@ describe('ConfigurationView', () => {
       it('marque aria-busy sur le formulaire de renommage et désactive Annuler pendant la sauvegarde', async () => {
         const dayTemplateId = crypto.randomUUID()
         await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
-        let resolveUpdate
-        vi.spyOn(db.dayTemplates, 'update').mockImplementationOnce(
+        // Retarde la transaction entière (cf. les tests ci-dessus) — mocker
+        // `db.dayTemplates.update` ne conviendrait plus ici : ce n'est plus le
+        // 1er appel Dexie de `submitRenameTemplate` (désormais `add`), donc il
+        // ne serait invoqué qu'après un aller-retour réel sur `add` que ce
+        // test ne contrôle pas.
+        let resolveTransaction
+        vi.spyOn(db, 'transaction').mockImplementationOnce(
           () =>
             new Promise((resolve) => {
-              resolveUpdate = resolve
+              resolveTransaction = resolve
             }),
         )
 
         render(<ConfigurationView />)
-        await screen.findByRole('option', { name: 'Télétravail' })
+        await screen.findByRole('button', { name: 'Télétravail' })
 
         fireEvent.click(screen.getByRole('button', { name: 'Modifier Télétravail' }))
         const input = screen.getByLabelText('Nouveau nom de la journée type')
@@ -1224,8 +1478,11 @@ describe('ConfigurationView', () => {
 
         // Le succès referme le formulaire (le libellé disparaît) : vérifier
         // `aria-busy` sur le nœud `form` capturé plus haut ne prouverait rien
-        // une fois celui-ci démonté par React.
-        resolveUpdate()
+        // une fois celui-ci démonté par React. La transaction mockée ne
+        // résout jamais réellement (elle ne délègue pas à la vraie
+        // implémentation) : peu importe ici, seule la fermeture du formulaire
+        // est vérifiée, pas le contenu écrit.
+        resolveTransaction()
         await waitFor(() =>
           expect(screen.queryByLabelText('Nouveau nom de la journée type')).not.toBeInTheDocument(),
         )
@@ -1238,19 +1495,25 @@ describe('ConfigurationView', () => {
         await db.categories.add({ id: categoryId, name: 'Travail', color: '#BFDBFE' })
         const blockId = crypto.randomUUID()
         await db.timeBlocks.add({ id: blockId, dayTemplateId, categoryId, startTime: '09:00', endTime: '12:00' })
-        let resolveUpdate
-        vi.spyOn(db.timeBlocks, 'update').mockImplementationOnce(
+        // Retarde la transaction entière (cf. le test de renommage
+        // ci-dessus) : `db.timeBlocks.update` n'est plus le 1er appel Dexie de
+        // `submitEditBlock` (désormais `add`).
+        let resolveTransaction
+        vi.spyOn(db, 'transaction').mockImplementationOnce(
           () =>
             new Promise((resolve) => {
-              resolveUpdate = resolve
+              resolveTransaction = resolve
             }),
         )
 
         render(<ConfigurationView />)
-        fireEvent.click(await screen.findByRole('option', { name: 'Télétravail' }))
+        fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
         await screen.findByText('09:00 – 12:00')
 
         fireEvent.click(screen.getByRole('button', { name: 'Modifier la plage 09:00 – 12:00' }))
+        // 10:00 reste avant la Fin inchangée (12:00) : seule l'égalité/l'ordre
+        // Début > Fin est ici testé ailleurs, ce test-ci vérifie `aria-busy`.
+        fireEvent.change(screen.getAllByLabelText('Début')[0], { target: { value: '10:00' } })
         const form = screen.getAllByLabelText('Catégorie')[0].closest('form')
         fireEvent.submit(form)
 
@@ -1264,24 +1527,26 @@ describe('ConfigurationView', () => {
         // Même remarque que pour le renommage : le succès referme le
         // formulaire, `form` devient un nœud détaché — on vérifie sa
         // disparition plutôt que son attribut.
-        resolveUpdate()
+        resolveTransaction()
         await waitFor(() => expect(screen.queryByRole('button', { name: 'Annuler' })).not.toBeInTheDocument())
       })
 
       it('ne referme pas le formulaire si l’utilisateur retape dans le même champ pendant que sa propre sauvegarde est en vol', async () => {
         const dayTemplateId = crypto.randomUUID()
         await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
-        const realUpdate = db.dayTemplates.update.bind(db.dayTemplates)
-        let resolveUpdate
-        vi.spyOn(db.dayTemplates, 'update').mockImplementationOnce(
+        // Retarde la transaction entière, pas un appel Dexie isolé à
+        // l'intérieur (cf. les tests précédents pour le pourquoi).
+        const realTransaction = db.transaction.bind(db)
+        let resolveTransaction
+        vi.spyOn(db, 'transaction').mockImplementationOnce(
           (...args) =>
             new Promise((resolve) => {
-              resolveUpdate = () => resolve(realUpdate(...args))
+              resolveTransaction = () => resolve(realTransaction(...args))
             }),
         )
 
         render(<ConfigurationView />)
-        await screen.findByRole('option', { name: 'Télétravail' })
+        await screen.findByRole('button', { name: 'Télétravail' })
 
         fireEvent.click(screen.getByRole('button', { name: 'Modifier Télétravail' }))
         const input = screen.getByLabelText('Nouveau nom de la journée type')
@@ -1292,15 +1557,20 @@ describe('ConfigurationView', () => {
         // n'aboutisse.
         fireEvent.change(input, { target: { value: 'Bureau 2' } })
 
-        resolveUpdate()
+        resolveTransaction()
+        // Archive+clone : la ligne d'origine est archivée avec son nom
+        // d'origine intact ; le nom "Bureau" est porté par le clone.
         await waitFor(async () => {
-          const template = await db.dayTemplates.get(dayTemplateId)
-          expect(template).toMatchObject({ name: 'Bureau' })
+          const original = await db.dayTemplates.get(dayTemplateId)
+          expect(original).toMatchObject({ archived: true, name: 'Télétravail' })
         })
+        const activeTemplate = (await db.dayTemplates.toArray()).find((template) => !template.archived)
+        expect(activeTemplate).toMatchObject({ name: 'Bureau' })
 
         // Le formulaire doit rester ouvert avec la saisie la plus récente,
         // pas se refermer et effacer "Bureau 2" au seul motif que le champ
-        // porte toujours sur le même id.
+        // porte toujours (via le suivi de clone, `editingTemplateId` a basculé
+        // vers le clone) sur une ligne active.
         expect(screen.getByLabelText('Nouveau nom de la journée type')).toHaveValue('Bureau 2')
       })
 
@@ -1311,32 +1581,46 @@ describe('ConfigurationView', () => {
         await db.categories.add({ id: categoryId, name: 'Travail', color: '#BFDBFE' })
         const blockId = crypto.randomUUID()
         await db.timeBlocks.add({ id: blockId, dayTemplateId, categoryId, startTime: '09:00', endTime: '12:00' })
-        const realUpdate = db.timeBlocks.update.bind(db.timeBlocks)
-        let resolveUpdate
-        vi.spyOn(db.timeBlocks, 'update').mockImplementationOnce(
+        // Retarde la transaction entière, pas un appel Dexie isolé à
+        // l'intérieur (cf. les tests précédents pour le pourquoi).
+        const realTransaction = db.transaction.bind(db)
+        let resolveTransaction
+        vi.spyOn(db, 'transaction').mockImplementationOnce(
           (...args) =>
             new Promise((resolve) => {
-              resolveUpdate = () => resolve(realUpdate(...args))
+              resolveTransaction = () => resolve(realTransaction(...args))
             }),
         )
 
         render(<ConfigurationView />)
-        fireEvent.click(await screen.findByRole('option', { name: 'Télétravail' }))
+        fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
         await screen.findByText('09:00 – 12:00')
 
+        // Le premier envoi doit porter une VRAIE modification (08:00, pas les
+        // valeurs d'origine) : un envoi sans changement emprunte désormais le
+        // court-circuit no-op, synchrone, qui ne passe jamais par la transaction.
         fireEvent.click(screen.getByRole('button', { name: 'Modifier la plage 09:00 – 12:00' }))
+        fireEvent.change(screen.getAllByLabelText('Début')[0], { target: { value: '08:00' } })
         const form = screen.getAllByLabelText('Catégorie')[0].closest('form')
         fireEvent.submit(form)
 
-        fireEvent.change(screen.getAllByLabelText('Début')[0], { target: { value: '08:00' } })
+        // L'utilisateur continue de modifier AVANT que la sauvegarde de
+        // "08:00" n'aboutisse.
+        fireEvent.change(screen.getAllByLabelText('Début')[0], { target: { value: '07:00' } })
 
-        resolveUpdate()
+        resolveTransaction()
+        // Archive+clone : la plage d'origine est archivée avec ses horaires
+        // d'origine intacts.
         await waitFor(async () => {
-          const block = await db.timeBlocks.get(blockId)
-          expect(block).toMatchObject({ startTime: '09:00', endTime: '12:00' })
+          const original = await db.timeBlocks.get(blockId)
+          expect(original).toMatchObject({ archived: true, startTime: '09:00', endTime: '12:00' })
         })
 
-        expect(screen.getAllByLabelText('Début')[0]).toHaveValue('08:00')
+        // Le formulaire doit rester ouvert avec la saisie la plus récente
+        // ("07:00"), pas se refermer et l'effacer — `editingBlockId` a suivi
+        // le clone créé par le 1er envoi (celui à 08:00), donc le formulaire
+        // reste affiché sous le même `isEditingBlock`.
+        expect(screen.getAllByLabelText('Début')[0]).toHaveValue('07:00')
       })
 
       it('restitue le focus au bouton « Supprimer » déclencheur quand la suppression est annulée', async () => {
@@ -1344,7 +1628,7 @@ describe('ConfigurationView', () => {
         await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
 
         render(<ConfigurationView />)
-        await screen.findByRole('option', { name: 'Télétravail' })
+        await screen.findByRole('button', { name: 'Télétravail' })
 
         const deleteButton = screen.getByRole('button', { name: 'Supprimer Télétravail' })
         fireEvent.click(deleteButton)
@@ -1372,7 +1656,7 @@ describe('ConfigurationView', () => {
         ])
 
         render(<ConfigurationView />)
-        fireEvent.click(await screen.findByRole('option', { name: 'Télétravail' }))
+        fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
         await screen.findByText('14:00 – 15:00')
 
         fireEvent.click(screen.getByRole('button', { name: 'Modifier la plage 14:00 – 15:00' }))
@@ -1384,6 +1668,499 @@ describe('ConfigurationView', () => {
         ).toBeInTheDocument()
         const blockB = await db.timeBlocks.get(blockBId)
         expect(blockB).toMatchObject({ startTime: '14:00', endTime: '15:00' })
+      })
+    })
+
+    describe('Correctifs de revue de code (2026-08-11, spec-6-1-corrections-findings-revue-2)', () => {
+      it('un 2e renommage après une frappe tardive clone à partir du clone, sans ligne orpheline', async () => {
+        const templateAId = crypto.randomUUID()
+        const templateBId = crypto.randomUUID()
+        await db.dayTemplates.bulkAdd([
+          { id: templateAId, name: 'Modèle A' },
+          { id: templateBId, name: 'Modèle B' },
+        ])
+        const categoryId = crypto.randomUUID()
+        await db.categories.add({ id: categoryId, name: 'Travail', color: '#BFDBFE' })
+        const blockId = crypto.randomUUID()
+        await db.timeBlocks.add({
+          id: blockId,
+          dayTemplateId: templateAId,
+          categoryId,
+          startTime: '09:00',
+          endTime: '10:00',
+        })
+        const plannedDayId = crypto.randomUUID()
+        await db.plannedDays.add({ id: plannedDayId, date: '2026-08-11', dayTemplateId: templateAId })
+
+        // Retarde la transaction ENTIÈRE du 1er renommage (pas un seul appel
+        // Dexie à l'intérieur) : ainsi l'appel réel, une fois déclenché par
+        // `resolveTransaction`, démarre une transaction Dexie fraîche et
+        // valide, plutôt que de tenter de reprendre une zone de transaction
+        // potentiellement déjà expirée depuis l'intérieur d'un `db.transaction`
+        // explicite.
+        const realTransaction = db.transaction.bind(db)
+        let resolveTransaction
+        vi.spyOn(db, 'transaction').mockImplementationOnce(
+          (...args) =>
+            new Promise((resolve) => {
+              resolveTransaction = () => resolve(realTransaction(...args))
+            }),
+        )
+
+        render(<ConfigurationView />)
+        await screen.findByRole('button', { name: 'Modèle A' })
+
+        // 1er envoi : renommage de A en "A renommé", encore en vol...
+        fireEvent.click(screen.getByRole('button', { name: 'Modifier Modèle A' }))
+        const input = screen.getByLabelText('Nouveau nom de la journée type')
+        fireEvent.change(input, { target: { value: 'A renommé' } })
+        fireEvent.submit(input.closest('form'))
+
+        // ...l'utilisateur retape avant que la transaction n'aboutisse : le
+        // garde de génération empêchera la fermeture automatique.
+        fireEvent.change(input, { target: { value: 'A renommé encore' } })
+
+        // La 1ʳᵉ transaction aboutit : elle crée le 1er clone ("A renommé"),
+        // archive A, et repointe la plage + la journée planifiée actives.
+        // Le garde de génération garde le formulaire ouvert et le fait suivre
+        // le clone (sinon la ligne archivée disparaîtrait de la liste filtrée
+        // et démonterait le formulaire sous l'utilisateur).
+        resolveTransaction()
+        await waitFor(async () => {
+          const originalA = await db.dayTemplates.get(templateAId)
+          expect(originalA).toMatchObject({ archived: true, name: 'Modèle A' })
+        })
+        expect(screen.getByLabelText('Nouveau nom de la journée type')).toHaveValue('A renommé encore')
+
+        // 2e envoi : soumis maintenant que le formulaire suit le clone actif.
+        fireEvent.submit(screen.getByLabelText('Nouveau nom de la journée type').closest('form'))
+
+        await waitFor(() =>
+          expect(screen.queryByLabelText('Nouveau nom de la journée type')).not.toBeInTheDocument(),
+        )
+
+        const allTemplates = await db.dayTemplates.toArray()
+        // Deux lignes archivées (le modèle A d'origine, puis le 1er clone
+        // "A renommé", lui-même remplacé par le 2e envoi) + une seule ligne
+        // active au final, plus le modèle B jamais touché.
+        const activeTemplates = allTemplates.filter((template) => !template.archived)
+        expect(activeTemplates.map((template) => template.name).sort()).toEqual(['A renommé encore', 'Modèle B'])
+        const finalTemplateId = activeTemplates.find((template) => template.name === 'A renommé encore').id
+
+        // Aucune ligne orpheline : la plage et la journée planifiée actives
+        // pointent toutes deux vers le DERNIER clone, pas vers le 1er
+        // (intermédiaire, désormais archivé lui aussi).
+        const activeBlocks = (await db.timeBlocks.toArray()).filter((block) => !block.archived)
+        expect(activeBlocks).toHaveLength(1)
+        expect(activeBlocks[0].dayTemplateId).toBe(finalTemplateId)
+
+        const activePlannedDays = (await db.plannedDays.toArray()).filter((day) => !day.archived)
+        expect(activePlannedDays).toHaveLength(1)
+        expect(activePlannedDays[0].dayTemplateId).toBe(finalTemplateId)
+      })
+
+      it('une 2e édition de plage après une frappe tardive clone à partir du clone, sans ligne orpheline', async () => {
+        const dayTemplateId = crypto.randomUUID()
+        await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+        const categoryId = crypto.randomUUID()
+        await db.categories.add({ id: categoryId, name: 'Travail', color: '#BFDBFE' })
+        const newCategoryId = crypto.randomUUID()
+        await db.categories.add({ id: newCategoryId, name: 'Perso', color: '#FBCFE8' })
+        const blockId = crypto.randomUUID()
+        await db.timeBlocks.add({ id: blockId, dayTemplateId, categoryId, startTime: '09:00', endTime: '10:00' })
+        const pendingTaskId = crypto.randomUUID()
+        await db.tasks.add({
+          id: pendingTaskId,
+          title: 'Tâche en attente',
+          status: 'planned',
+          createdAt: new Date().toISOString(),
+          plannedDayId: crypto.randomUUID(),
+          timeBlockId: blockId,
+        })
+
+        // Même technique que pour le renommage ci-dessus : retarde la
+        // transaction entière, pas un appel Dexie isolé à l'intérieur.
+        const realTransaction = db.transaction.bind(db)
+        let resolveTransaction
+        vi.spyOn(db, 'transaction').mockImplementationOnce(
+          (...args) =>
+            new Promise((resolve) => {
+              resolveTransaction = () => resolve(realTransaction(...args))
+            }),
+        )
+
+        render(<ConfigurationView />)
+        fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
+        await screen.findByText('09:00 – 10:00')
+
+        // 1er envoi : édition vers 08:00-10:00, encore en vol...
+        fireEvent.click(screen.getByRole('button', { name: 'Modifier la plage 09:00 – 10:00' }))
+        fireEvent.change(screen.getAllByLabelText('Début')[0], { target: { value: '08:00' } })
+        fireEvent.submit(screen.getAllByLabelText('Catégorie')[0].closest('form'))
+
+        // ...l'utilisateur retape avant que la transaction n'aboutisse.
+        fireEvent.change(screen.getAllByLabelText('Fin')[0], { target: { value: '11:00' } })
+
+        resolveTransaction()
+        await waitFor(async () => {
+          const original = await db.timeBlocks.get(blockId)
+          expect(original).toMatchObject({ archived: true, startTime: '09:00', endTime: '10:00' })
+        })
+        expect(screen.getAllByLabelText('Début')[0]).toHaveValue('08:00')
+        expect(screen.getAllByLabelText('Fin')[0]).toHaveValue('11:00')
+
+        // 2e envoi : soumis maintenant que le formulaire suit le clone actif.
+        fireEvent.submit(screen.getAllByLabelText('Catégorie')[0].closest('form'))
+
+        await waitFor(() => expect(screen.queryByText('09:00 – 10:00')).not.toBeInTheDocument())
+        await waitFor(() => expect(screen.getByText('08:00 – 11:00')).toBeInTheDocument())
+
+        // Aucune ligne orpheline : la tâche en attente pointe vers le DERNIER
+        // clone (08:00-11:00), pas vers le 1er (intermédiaire, 08:00-10:00,
+        // lui-même archivé).
+        const activeBlocks = (await db.timeBlocks.toArray()).filter((block) => !block.archived)
+        expect(activeBlocks).toHaveLength(1)
+        expect(activeBlocks[0]).toMatchObject({ startTime: '08:00', endTime: '11:00' })
+
+        const pendingTask = await db.tasks.get(pendingTaskId)
+        expect(pendingTask.timeBlockId).toBe(activeBlocks[0].id)
+      })
+
+      it('une édition de plage en vol pendant le renommage de son modèle parent clone vers le NOUVEL id, pas l’ancien', async () => {
+        // Preuve que le nouveau clone de plage lit `dayTemplateId` DEPUIS
+        // L'INTÉRIEUR de sa transaction (`db.timeBlocks.get(blockId)`), pas
+        // une valeur figée à l'appel (`selectedDayTemplateId` ou même
+        // `currentBlock.dayTemplateId` calculé avant l'attente — les deux
+        // seraient tout aussi périmés l'un que l'autre si le renommage du
+        // modèle parent aboutit PENDANT que cette édition de plage est
+        // elle-même en vol) : sans cette relecture, le clone de plage
+        // resterait rattaché à l'ancien id, désormais archivé et invisible.
+        const dayTemplateId = crypto.randomUUID()
+        await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+        const categoryId = crypto.randomUUID()
+        await db.categories.add({ id: categoryId, name: 'Travail', color: '#BFDBFE' })
+        const blockId = crypto.randomUUID()
+        await db.timeBlocks.add({ id: blockId, dayTemplateId, categoryId, startTime: '09:00', endTime: '10:00' })
+
+        // Retarde la transaction de l'ÉDITION DE PLAGE (1er appel à
+        // db.transaction), pas celle du renommage qui suit.
+        const realTransaction = db.transaction.bind(db)
+        let resolveBlockEditTransaction
+        vi.spyOn(db, 'transaction').mockImplementationOnce(
+          (...args) =>
+            new Promise((resolve) => {
+              resolveBlockEditTransaction = () => resolve(realTransaction(...args))
+            }),
+        )
+
+        render(<ConfigurationView />)
+        fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
+        await screen.findByText('09:00 – 10:00')
+
+        // Édition de plage lancée, encore en vol (sa transaction est retardée)...
+        fireEvent.click(screen.getByRole('button', { name: 'Modifier la plage 09:00 – 10:00' }))
+        fireEvent.change(screen.getAllByLabelText('Début')[0], { target: { value: '08:00' } })
+        fireEvent.submit(screen.getAllByLabelText('Catégorie')[0].closest('form'))
+
+        // ...pendant ce temps, le modèle parent est renommé — cette 2e
+        // transaction n'est PAS retardée (mockImplementationOnce n'intercepte
+        // que la 1ʳᵉ) : elle s'exécute réellement, archive l'ancien id, et
+        // repointe la plage encore active (dayTemplateId inchangé jusqu'ici)
+        // vers le nouveau modèle.
+        fireEvent.click(screen.getByRole('button', { name: 'Modifier Télétravail' }))
+        fireEvent.change(screen.getByLabelText('Nouveau nom de la journée type'), { target: { value: 'Bureau' } })
+        fireEvent.submit(screen.getByLabelText('Nouveau nom de la journée type').closest('form'))
+
+        await waitFor(async () => {
+          const originalTemplate = await db.dayTemplates.get(dayTemplateId)
+          expect(originalTemplate).toMatchObject({ archived: true })
+        })
+        const renamedTemplate = (await db.dayTemplates.toArray()).find(
+          (template) => !template.archived && template.name === 'Bureau',
+        )
+        expect(renamedTemplate).toBeDefined()
+        // La plage encore active suit déjà le nouveau modèle, avant même que
+        // l'édition de plage (toujours en vol) n'ait écrit quoi que ce soit.
+        const blockBeforeEditResolves = await db.timeBlocks.get(blockId)
+        expect(blockBeforeEditResolves.dayTemplateId).toBe(renamedTemplate.id)
+
+        // L'édition de plage aboutit maintenant, en retard.
+        resolveBlockEditTransaction()
+        await waitFor(() => expect(screen.getByText('08:00 – 10:00')).toBeInTheDocument())
+
+        const activeBlocks = (await db.timeBlocks.toArray()).filter((block) => !block.archived)
+        expect(activeBlocks).toHaveLength(1)
+        // Le clone créé par l'édition de plage doit pointer vers le NOUVEAU
+        // modèle (celui vu au moment où sa transaction s'exécute), pas vers
+        // l'ancien id (archivé, invisible) capturé au moment de l'appel.
+        expect(activeBlocks[0].dayTemplateId).toBe(renamedTemplate.id)
+      })
+    })
+
+    describe('Correctifs de revue de code (2026-08-11, spec-6-1-corrections-findings-revue-3)', () => {
+      it('déplace le focus dans le champ de renommage à l’ouverture de l’édition d’un modèle', async () => {
+        const dayTemplateId = crypto.randomUUID()
+        await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+
+        render(<ConfigurationView />)
+        await screen.findByRole('button', { name: 'Télétravail' })
+
+        fireEvent.click(screen.getByRole('button', { name: 'Modifier Télétravail' }))
+
+        expect(screen.getByLabelText('Nouveau nom de la journée type')).toHaveFocus()
+      })
+
+      it('déplace le focus dans le champ « Début » à l’ouverture de l’édition d’une plage', async () => {
+        const dayTemplateId = crypto.randomUUID()
+        await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+        const categoryId = crypto.randomUUID()
+        await db.categories.add({ id: categoryId, name: 'Travail', color: '#BFDBFE' })
+        const blockId = crypto.randomUUID()
+        await db.timeBlocks.add({ id: blockId, dayTemplateId, categoryId, startTime: '09:00', endTime: '12:00' })
+
+        render(<ConfigurationView />)
+        fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
+        await screen.findByText('09:00 – 12:00')
+
+        fireEvent.click(screen.getByRole('button', { name: 'Modifier la plage 09:00 – 12:00' }))
+
+        expect(screen.getAllByLabelText('Début')[0]).toHaveFocus()
+      })
+
+      it('restitue le focus au bouton « Modifier » du modèle quand le renommage est annulé', async () => {
+        const dayTemplateId = crypto.randomUUID()
+        await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+
+        render(<ConfigurationView />)
+        await screen.findByRole('button', { name: 'Télétravail' })
+
+        fireEvent.click(screen.getByRole('button', { name: 'Modifier Télétravail' }))
+        fireEvent.click(screen.getByRole('button', { name: 'Annuler' }))
+
+        // Le bouton "Modifier" affiché maintenant est un NOUVEAU nœud DOM
+        // (le ternaire affichage/formulaire démonte tout le fragment
+        // d'affichage à l'ouverture puis le remonte à la fermeture) — une
+        // référence capturée AVANT le clic sur "Modifier" serait déjà
+        // détachée ici. On revérifie donc le bouton actuel via une nouvelle
+        // requête, exactement ce que `templateEditTriggerRefs` (Map tenue à
+        // jour par ref-callback) permet de retrouver côté production.
+        await waitFor(() =>
+          expect(screen.getByRole('button', { name: 'Modifier Télétravail' })).toHaveFocus(),
+        )
+      })
+
+      it('restitue le focus au bouton « Modifier » de la plage quand son édition est annulée', async () => {
+        const dayTemplateId = crypto.randomUUID()
+        await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+        const categoryId = crypto.randomUUID()
+        await db.categories.add({ id: categoryId, name: 'Travail', color: '#BFDBFE' })
+        const blockId = crypto.randomUUID()
+        await db.timeBlocks.add({ id: blockId, dayTemplateId, categoryId, startTime: '09:00', endTime: '12:00' })
+
+        render(<ConfigurationView />)
+        fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
+        await screen.findByText('09:00 – 12:00')
+
+        fireEvent.click(screen.getByRole('button', { name: 'Modifier la plage 09:00 – 12:00' }))
+        fireEvent.click(screen.getByRole('button', { name: 'Annuler' }))
+
+        // Cf. le test de renommage ci-dessus : le bouton "Modifier" actuel
+        // est un nouveau nœud, requêté à nouveau plutôt que via une
+        // référence capturée avant l'ouverture.
+        await waitFor(() =>
+          expect(screen.getByRole('button', { name: 'Modifier la plage 09:00 – 12:00' })).toHaveFocus(),
+        )
+      })
+
+      it('replie le focus sur le titre de section après un renommage réussi (le bouton « Modifier » d’origine est démonté)', async () => {
+        const dayTemplateId = crypto.randomUUID()
+        await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+
+        render(<ConfigurationView />)
+        await screen.findByRole('button', { name: 'Télétravail' })
+
+        fireEvent.click(screen.getByRole('button', { name: 'Modifier Télétravail' }))
+        fireEvent.change(screen.getByLabelText('Nouveau nom de la journée type'), { target: { value: 'Bureau' } })
+        fireEvent.submit(screen.getByLabelText('Nouveau nom de la journée type').closest('form'))
+
+        // Archive+clone (spec-6-1-corrections-findings-revue-2.md) : le
+        // renommage aboutit TOUJOURS sous un nouvel id, jamais en mutant la
+        // ligne d'origine — le bouton "Modifier Télétravail" capturé plus
+        // haut est donc irrémédiablement démonté au succès, jamais retrouvé
+        // dans la Map, d'où le repli systématique sur le titre de section
+        // (contrairement à un simple Annuler, cf. les tests ci-dessus).
+        await waitFor(() => expect(screen.getByText('Journées types')).toHaveFocus())
+      })
+
+      it('rejette une plage horaire dont le Début est postérieur à la Fin (ajout)', async () => {
+        const dayTemplateId = crypto.randomUUID()
+        await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+        const categoryId = crypto.randomUUID()
+        await db.categories.add({ id: categoryId, name: 'Travail', color: '#BFDBFE' })
+
+        render(<ConfigurationView />)
+        fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
+
+        fireEvent.change(screen.getByLabelText('Début'), { target: { value: '14:00' } })
+        fireEvent.change(screen.getByLabelText('Fin'), { target: { value: '09:00' } })
+        fireEvent.change(screen.getByLabelText('Catégorie'), { target: { value: categoryId } })
+        fireEvent.submit(screen.getByLabelText('Catégorie').closest('form'))
+
+        expect(
+          await screen.findByText("L'heure de début doit être antérieure à l'heure de fin."),
+        ).toBeInTheDocument()
+        const blocks = await db.timeBlocks.toArray()
+        expect(blocks).toHaveLength(0)
+      })
+
+      it('rejette une plage horaire dont le Début est postérieur à la Fin (édition)', async () => {
+        const dayTemplateId = crypto.randomUUID()
+        await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+        const categoryId = crypto.randomUUID()
+        await db.categories.add({ id: categoryId, name: 'Travail', color: '#BFDBFE' })
+        const blockId = crypto.randomUUID()
+        await db.timeBlocks.add({ id: blockId, dayTemplateId, categoryId, startTime: '09:00', endTime: '12:00' })
+
+        render(<ConfigurationView />)
+        fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
+        await screen.findByText('09:00 – 12:00')
+
+        fireEvent.click(screen.getByRole('button', { name: 'Modifier la plage 09:00 – 12:00' }))
+        fireEvent.change(screen.getAllByLabelText('Début')[0], { target: { value: '13:00' } })
+        fireEvent.submit(screen.getAllByLabelText('Catégorie')[0].closest('form'))
+
+        expect(
+          await screen.findByText("L'heure de début doit être antérieure à l'heure de fin."),
+        ).toBeInTheDocument()
+        const block = await db.timeBlocks.get(blockId)
+        expect(block).toMatchObject({ startTime: '09:00', endTime: '12:00' })
+        const blocks = await db.timeBlocks.toArray()
+        expect(blocks).toHaveLength(1)
+      })
+
+      it('autorise de changer uniquement la catégorie d’une plage historique traversant déjà minuit', async () => {
+        // Trouvé en revue adversarielle : le court-circuit "rien de changé"
+        // exige les 3 champs (heures + catégorie) inchangés, donc ne
+        // s'applique pas ici (seule la catégorie change) — sans un garde
+        // dédié aux heures, le nouveau rejet `Début > Fin` s'appliquerait à
+        // tort à des heures que l'utilisateur n'a pas touchées.
+        const dayTemplateId = crypto.randomUUID()
+        await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+        const categoryId = crypto.randomUUID()
+        await db.categories.add({ id: categoryId, name: 'Travail', color: '#BFDBFE' })
+        const newCategoryId = crypto.randomUUID()
+        await db.categories.add({ id: newCategoryId, name: 'Perso', color: '#FBCFE8' })
+        const blockId = crypto.randomUUID()
+        // Plage traversant minuit, jamais créable via le formulaire depuis ce
+        // correctif, mais légitimement présente en base (donnée historique ou
+        // restaurée depuis une sauvegarde antérieure).
+        await db.timeBlocks.add({ id: blockId, dayTemplateId, categoryId, startTime: '22:00', endTime: '01:00' })
+
+        render(<ConfigurationView />)
+        fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
+        await screen.findByText('22:00 – 01:00')
+
+        fireEvent.click(screen.getByRole('button', { name: 'Modifier la plage 22:00 – 01:00' }))
+        fireEvent.change(screen.getAllByLabelText('Catégorie')[0], { target: { value: newCategoryId } })
+        fireEvent.submit(screen.getAllByLabelText('Catégorie')[0].closest('form'))
+
+        await waitFor(async () => {
+          const activeBlocks = (await db.timeBlocks.toArray()).filter((block) => !block.archived)
+          expect(activeBlocks).toHaveLength(1)
+          expect(activeBlocks[0]).toMatchObject({
+            startTime: '22:00',
+            endTime: '01:00',
+            categoryId: newCategoryId,
+          })
+        })
+        expect(
+          screen.queryByText("L'heure de début doit être antérieure à l'heure de fin."),
+        ).not.toBeInTheDocument()
+      })
+
+      it('ne vole pas le focus vers le champ quand l’utilisateur a déjà quitté le formulaire avant qu’une sauvegarde tardive n’aboutisse', async () => {
+        // Trouvé en revue adversarielle : le suivi de clone (spec -2) fait
+        // passer `editingTemplateId` de non-null à non-null, une transition
+        // que l'effet de focus ne distinguait pas d'une vraie ouverture —
+        // volant le focus de l'utilisateur vers le champ de renommage au
+        // moment où sa sauvegarde tardive aboutit enfin, même s'il avait
+        // depuis déplacé son focus sur "Annuler". Le focus finit par retomber
+        // sur <body> une fois le <li> remonté sous le nouvel id (le nœud
+        // "Annuler" que l'utilisateur avait ciblé est alors détaché) — une
+        // limitation résiduelle du même ordre que "Zombie Focus Fallback is
+        // Fragile" (deferred-work.md), mais le bug précis testé ici — le vol
+        // de focus VERS le champ — ne doit plus se produire.
+        const dayTemplateId = crypto.randomUUID()
+        await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+
+        const realTransaction = db.transaction.bind(db)
+        let resolveTransaction
+        vi.spyOn(db, 'transaction').mockImplementationOnce(
+          (...args) =>
+            new Promise((resolve) => {
+              resolveTransaction = () => resolve(realTransaction(...args))
+            }),
+        )
+
+        render(<ConfigurationView />)
+        await screen.findByRole('button', { name: 'Télétravail' })
+
+        fireEvent.click(screen.getByRole('button', { name: 'Modifier Télétravail' }))
+        const input = screen.getByLabelText('Nouveau nom de la journée type')
+        fireEvent.change(input, { target: { value: 'Bureau' } })
+        fireEvent.submit(input.closest('form'))
+
+        // Retape (garde de génération) puis quitte volontairement le champ.
+        fireEvent.change(input, { target: { value: 'Bureau 2' } })
+        const cancelButton = screen.getByRole('button', { name: 'Annuler' })
+        cancelButton.focus()
+        expect(cancelButton).toHaveFocus()
+
+        // La sauvegarde tardive aboutit enfin : le formulaire suit le clone.
+        resolveTransaction()
+        await waitFor(async () => {
+          const original = await db.dayTemplates.get(dayTemplateId)
+          expect(original).toMatchObject({ archived: true })
+        })
+        expect(screen.queryByLabelText('Nouveau nom de la journée type')).not.toHaveFocus()
+      })
+
+      it('conserve le focus dans le champ quand l’utilisateur y tape encore au moment où une sauvegarde tardive aboutit', async () => {
+        const dayTemplateId = crypto.randomUUID()
+        await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+
+        const realTransaction = db.transaction.bind(db)
+        let resolveTransaction
+        vi.spyOn(db, 'transaction').mockImplementationOnce(
+          (...args) =>
+            new Promise((resolve) => {
+              resolveTransaction = () => resolve(realTransaction(...args))
+            }),
+        )
+
+        render(<ConfigurationView />)
+        await screen.findByRole('button', { name: 'Télétravail' })
+
+        fireEvent.click(screen.getByRole('button', { name: 'Modifier Télétravail' }))
+        const input = screen.getByLabelText('Nouveau nom de la journée type')
+        input.focus()
+        fireEvent.change(input, { target: { value: 'Bureau' } })
+        fireEvent.submit(input.closest('form'))
+
+        // Retape sans quitter le champ (garde de génération).
+        fireEvent.change(input, { target: { value: 'Bureau 2' } })
+        expect(input).toHaveFocus()
+
+        resolveTransaction()
+        await waitFor(async () => {
+          const original = await db.dayTemplates.get(dayTemplateId)
+          expect(original).toMatchObject({ archived: true })
+        })
+        // Nouveau nœud DOM (le <li> a été remonté sous le nouvel id), mais
+        // toujours le champ de renommage, avec la saisie préservée.
+        const currentInput = screen.getByLabelText('Nouveau nom de la journée type')
+        expect(currentInput).toHaveFocus()
+        expect(currentInput).toHaveValue('Bureau 2')
       })
     })
   })

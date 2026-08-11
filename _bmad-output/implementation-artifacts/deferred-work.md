@@ -318,3 +318,19 @@ _Note : le constat « le dernier onglet n'entre pas dans le champ au focus clavi
 - source_spec: `_bmad-output/implementation-artifacts/spec-6-1-corrections-findings-revue.md`
   summary: `backupFileName` horodate le nom de fichier de sauvegarde via `date.toISOString()` (UTC), qui peut différer d'une à deux heures de l'heure murale locale de l'utilisateur selon la saison/le fuseau.
   evidence: Pré-existant depuis la Story 4.3, sans rapport avec la Story 6.1 ou ses correctifs. Un utilisateur sauvegardant à 23h30 heure locale (UTC+2 l'été) obtient un fichier horodaté du lendemain.
+
+## Deferred from: code review of 6-1-gestion-complete-des-journees-types.md (2026-08-11)
+
+- No Screen Reader Announcements for Async Actions — No aria-live region for save/delete success/failure.
+- Global Error State for Concurrent Operations — Singular state variables for errors.
+- Inconsistent Error Clearing — Opening a dialog blindly clears existing errors.
+- Zombie Focus Fallback is Fragile — Relies on headers, disrupts keyboard flow.
+- Hardcoded Magic Numbers in CSS — min-height: 44px; etc.
+- Renamed template name matches an existing template — pre-existing, collision check absent.
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-6-1-corrections-findings-revue-3.md`
+  summary: Le bouton de sélection d'une Journée Type utilise `aria-pressed`, qui déclare une sémantique de bouton bascule (peut se dépresser lui-même) alors que ce groupe se comporte en réalité comme une sélection unique parmi plusieurs (un radiogroup) — cliquer sur un bouton déjà sélectionné ne le désélectionne jamais, seul le choix d'un AUTRE élément change l'état.
+  evidence: Relevé indépendamment par deux passes de revue adversarielle. Corrige déjà la violation plus grave qui existait avant (un `<form>` apparaissant dans un `role="listbox"` à l'édition, et l'option sélectionnée qui en disparaissait) ; un pattern `radiogroup`/`role="radio"`/`aria-checked` serait plus juste mais dépasse le périmètre des 2 findings ARIA traités ici.
+- source_spec: `_bmad-output/implementation-artifacts/spec-6-1-corrections-findings-revue-3.md`
+  summary: Quand une sauvegarde tardive (renommage de modèle ou édition de plage) fait suivre le formulaire ouvert vers son clone pendant que l'utilisateur a le focus sur un bouton du formulaire (ex. « Annuler ») plutôt que sur un champ, le focus retombe sur `<body>` après le remontage du `<li>` sous le nouvel id, au lieu d'être restitué au bouton équivalent du nouveau rendu.
+  evidence: Le correctif empêche déjà le pire cas (le focus était auparavant arraché de force VERS le champ de saisie, quel que soit l'endroit où l'utilisateur se trouvait) ; ce résidu est de la même nature que « Zombie Focus Fallback is Fragile » ci-dessus (accepté), et nécessiterait une `Map` de refs supplémentaire pour les boutons internes au formulaire ouvert, pour un cas déjà étroit (frappe tardive + focus déplacé sur un bouton + sauvegarde qui aboutit dans cette fenêtre précise).

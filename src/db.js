@@ -176,6 +176,30 @@ db.version(10).stores({
   plannedDays: 'id, &date, dayTemplateId',
 })
 
+// dayTemplates.name perd son unicité en v11 (Story 6.1, correctifs 2e revue).
+// Renommer un modèle type (ConfigurationView.jsx, `submitRenameTemplate`) ne
+// mute jamais la ligne existante : TodayView/WeekView résolvent le nom d'un
+// modèle EN DIRECT via `dayTemplateId`, donc muter réécrirait rétroactivement
+// l'affichage des journées déjà écoulées. Le renommage archive l'ancienne
+// ligne et en crée une nouvelle — mais `&name` (v10) porte sur TOUTE la
+// table, lignes archivées incluses : un nom abandonné par un renommage
+// devenait alors indisponible à jamais (reproduit par ConstraintError en
+// revue adversarielle du 1er essai, entièrement reverté). v11 retire cette
+// contrainte ; l'unicité entre lignes ACTIVES est désormais vérifiée côté
+// applicatif dans ConfigurationView.jsx (`createDayTemplate`,
+// `submitRenameTemplate`). Aucun `.upgrade()` : retirer une contrainte ne
+// migre aucune donnée, et elle était respectée par construction jusqu'ici
+// (v10 l'imposait déjà) — il ne peut pas déjà exister de doublon actif à
+// nettoyer.
+db.version(11).stores({
+  tasks:
+    'id, title, status, createdAt, category, priority, categoryId, plannedDayId, timeBlockId, [status+plannedDayId]',
+  categories: 'id, &name',
+  dayTemplates: 'id, name',
+  timeBlocks: 'id, dayTemplateId, categoryId, startTime, endTime',
+  plannedDays: 'id, &date, dayTemplateId',
+})
+
 // Last-resort recovery for a database that cannot be opened (e.g. a corrupted
 // store or a migration that aborted). Deletes the local database and reloads so
 // it is recreated from scratch at the current schema version. Data is lost, but

@@ -604,3 +604,90 @@ describe('plannedDays: cross-tab concurrency as &date guarded it in v6→v11 (hi
     }
   })
 })
+
+describe('templateRoutines: additive v13 table (src/db.js v13, Story 6.2)', () => {
+  it('upgrades cleanly from v12 without an .upgrade() callback, since a brand-new table migrates no data', async () => {
+    const name = freshName('v13additive')
+
+    const legacy = new Dexie(name)
+    legacy.version(12).stores({
+      tasks: 'id, status, plannedDayId, timeBlockId',
+      dayTemplates: 'id, name',
+      timeBlocks: 'id, dayTemplateId, categoryId, startTime, endTime',
+      plannedDays: 'id, date, dayTemplateId',
+    })
+    await legacy.open()
+    const dayTemplateId = 'd1'
+    const timeBlockId = 'b1'
+    const taskId = 't1'
+    await legacy.dayTemplates.add({ id: dayTemplateId, name: 'Standard' })
+    await legacy.timeBlocks.add({
+      id: timeBlockId,
+      dayTemplateId,
+      categoryId: 'c1',
+      startTime: '09:00',
+      endTime: '10:00',
+    })
+    await legacy.tasks.add({ id: taskId, status: 'inbox', plannedDayId: '', timeBlockId: null, isRoutine: true })
+    legacy.close()
+
+    // v13 only adds the new table — mirrors src/db.js exactly, no .upgrade().
+    const upgraded = new Dexie(name)
+    upgraded.version(12).stores({
+      tasks: 'id, status, plannedDayId, timeBlockId',
+      dayTemplates: 'id, name',
+      timeBlocks: 'id, dayTemplateId, categoryId, startTime, endTime',
+      plannedDays: 'id, date, dayTemplateId',
+    })
+    upgraded.version(13).stores({
+      tasks: 'id, status, plannedDayId, timeBlockId',
+      dayTemplates: 'id, name',
+      timeBlocks: 'id, dayTemplateId, categoryId, startTime, endTime',
+      plannedDays: 'id, date, dayTemplateId',
+      templateRoutines: 'id, timeBlockId, taskId',
+    })
+
+    try {
+      await expect(upgraded.open()).resolves.toBeDefined()
+      // Pre-existing data survives untouched.
+      expect(await upgraded.tasks.get(taskId)).toMatchObject({ isRoutine: true })
+      expect(await upgraded.timeBlocks.get(timeBlockId)).toMatchObject({ dayTemplateId })
+      // The new table is usable immediately.
+      await upgraded.templateRoutines.add({ id: 'tr1', timeBlockId, taskId })
+      const rows = await upgraded.templateRoutines.toArray()
+      expect(rows).toEqual([{ id: 'tr1', timeBlockId, taskId }])
+    } finally {
+      upgraded.close()
+      await Dexie.delete(name)
+    }
+  })
+})
+
+describe('the REAL app database (src/db.js) — templateRoutines regression guard', () => {
+  it('upgrades a legacy v12 database to v13, exposing an empty, usable templateRoutines table', async () => {
+    // Bound to the actual src/db.js schema: fails the moment v13 is removed
+    // or `templateRoutines` is dropped/renamed.
+    await Dexie.delete('RouteInDB')
+
+    const legacy = new Dexie('RouteInDB')
+    legacy.version(12).stores({
+      tasks:
+        'id, title, status, createdAt, category, priority, categoryId, plannedDayId, timeBlockId, [status+plannedDayId]',
+      categories: 'id, &name',
+      dayTemplates: 'id, name',
+      timeBlocks: 'id, dayTemplateId, categoryId, startTime, endTime',
+      plannedDays: 'id, date, dayTemplateId',
+    })
+    await legacy.open()
+    await legacy.dayTemplates.add({ id: 'd1', name: 'Standard' })
+    legacy.close()
+
+    await expect(db.open()).resolves.toBeDefined()
+
+    expect(await db.templateRoutines.count()).toBe(0)
+    await db.templateRoutines.add({ id: 'tr1', timeBlockId: 'b1', taskId: 't1' })
+    expect(await db.templateRoutines.get('tr1')).toMatchObject({ timeBlockId: 'b1', taskId: 't1' })
+    // Pre-existing data is untouched by the additive migration.
+    expect(await db.dayTemplates.get('d1')).toMatchObject({ name: 'Standard' })
+  })
+})

@@ -105,6 +105,27 @@ describe('TaskCard', () => {
     expect(screen.queryByText('Non négociable')).not.toBeInTheDocument()
   })
 
+  it('affiche un badge « Routine » quand la tâche est marquée isRoutine (Story 6.2)', async () => {
+    const task = await addTask({ isRoutine: true })
+    render(<TaskCard task={task} />)
+
+    expect(await screen.findByText('Routine')).toBeInTheDocument()
+  })
+
+  it('n’affiche pas de badge « Routine » pour une tâche normale', async () => {
+    const task = await addTask()
+    render(<TaskCard task={task} />)
+
+    expect(screen.queryByText('Routine')).not.toBeInTheDocument()
+  })
+
+  it('n’affiche pas de badge « Routine » sur un clone (isRoutine:false, sourceRoutineId défini)', async () => {
+    const task = await addTask({ isRoutine: false, sourceRoutineId: crypto.randomUUID() })
+    render(<TaskCard task={task} />)
+
+    expect(screen.queryByText('Routine')).not.toBeInTheDocument()
+  })
+
   it('renders checklist items with their own checkbox and toggles them independently', async () => {
     const itemDone = { id: crypto.randomUUID(), text: 'Acheter du pain', isCompleted: true }
     const itemTodo = { id: crypto.randomUUID(), text: 'Acheter du lait', isCompleted: false }

@@ -42,7 +42,17 @@ export async function executeCycleJump(db, currentDateISO) {
       const pastPlannedDayIds = pastPlannedDays.map((plannedDay) => plannedDay.id)
       const candidateTasks = (
         await db.tasks.where('plannedDayId').anyOf(pastPlannedDayIds).toArray()
-      ).filter((task) => task.status !== 'completed' && isRepositionable(task.priority))
+      ).filter(
+        (task) =>
+          task.status !== 'completed' &&
+          isRepositionable(task.priority) &&
+          // Un clone de Routine (Story 6.2, décision produit du 2026-08-12) ne
+          // doit jamais être déplacé ni renvoyé au Dépôt par le Saut de Cycle :
+          // non coché en fin de plage, il reste visible à son emplacement
+          // d'origine, aligné sur l'invariant de conservation d'historique de
+          // l'Epic 7.
+          !task.sourceRoutineId,
+      )
       if (candidateTasks.length === 0) return
 
       // Une journée/plage archivée (Story 6.1 : suppression = archivage) ne

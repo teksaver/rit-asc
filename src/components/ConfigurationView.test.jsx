@@ -15,6 +15,7 @@ describe('ConfigurationView', () => {
     await db.categories.clear()
     await db.tasks.clear()
     await db.plannedDays.clear()
+    await db.templateRoutines.clear()
   })
 
   // Sans ce filet, un `vi.spyOn` posé dans un test (console.error, db.*,
@@ -2252,6 +2253,379 @@ describe('ConfigurationView', () => {
         expect(currentInput).toHaveFocus()
         expect(currentInput).toHaveValue('Bureau 2')
       })
+    })
+  })
+
+  describe('Attacher/détacher une Routine à une Plage Horaire (Story 6.2)', () => {
+    async function seedTemplateWithBlock() {
+      const dayTemplateId = crypto.randomUUID()
+      await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+      const categoryId = crypto.randomUUID()
+      await db.categories.add({ id: categoryId, name: 'Travail', color: '#BFDBFE' })
+      const blockId = crypto.randomUUID()
+      await db.timeBlocks.add({
+        id: blockId,
+        dayTemplateId,
+        categoryId,
+        startTime: '09:00',
+        endTime: '10:00',
+      })
+      return { dayTemplateId, blockId }
+    }
+
+    async function seedRoutineTask(title = 'Prendre médicaments') {
+      const id = crypto.randomUUID()
+      await db.tasks.add({
+        id,
+        title,
+        status: 'inbox',
+        createdAt: new Date().toISOString(),
+        categoryId: null,
+        priority: null,
+        checklist: [],
+        plannedDayId: UNASSIGNED_PLANNED_DAY_ID,
+        timeBlockId: null,
+        isRoutine: true,
+      })
+      return id
+    }
+
+    it('ne propose que les tâches isRoutine dans le sélecteur d’attachement', async () => {
+      await seedTemplateWithBlock()
+      await seedRoutineTask('Prendre médicaments')
+      await db.tasks.add({
+        id: crypto.randomUUID(),
+        title: 'Tâche normale',
+        status: 'inbox',
+        createdAt: new Date().toISOString(),
+        categoryId: null,
+        priority: null,
+        checklist: [],
+        plannedDayId: UNASSIGNED_PLANNED_DAY_ID,
+        timeBlockId: null,
+        isRoutine: false,
+      })
+
+      render(<ConfigurationView />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
+      const blockRow = (await screen.findByText('09:00 – 10:00')).closest('.configuration-view__block')
+
+      const select = within(blockRow).getByLabelText('Attacher une routine')
+      const optionLabels = within(select).getAllByRole('option').map((option) => option.textContent)
+      expect(optionLabels).toContain('Prendre médicaments')
+      expect(optionLabels).not.toContain('Tâche normale')
+    })
+
+    it('attache une Routine à une Plage Horaire : l’association vit sur le modèle, pas sur une date', async () => {
+      await seedTemplateWithBlock()
+      const routineTaskId = await seedRoutineTask()
+
+      render(<ConfigurationView />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
+      const blockRow = (await screen.findByText('09:00 – 10:00')).closest('.configuration-view__block')
+
+      fireEvent.change(within(blockRow).getByLabelText('Attacher une routine'), {
+        target: { value: routineTaskId },
+      })
+      fireEvent.click(within(blockRow).getByRole('button', { name: 'Attacher' }))
+
+      await waitFor(async () => {
+        const templateRoutines = await db.templateRoutines.toArray()
+        expect(templateRoutines).toHaveLength(1)
+        expect(templateRoutines[0]).toMatchObject({ taskId: routineTaskId })
+      })
+      // Le nom apparaît aussi comme option du sélecteur d'attachement : on
+      // cible spécifiquement l'entrée de la liste des routines attachées.
+      expect(
+        await within(blockRow).findByText('Prendre médicaments', { selector: '.configuration-view__routine-item span' }),
+      ).toBeInTheDocument()
+      // Aucune date impliquée : aucun PlannedDay créé par l'attachement.
+      expect(await db.plannedDays.count()).toBe(0)
+    })
+
+    it("pin : attacher une Routine n'instancie PAS rétroactivement de clone pour une journée déjà planifiée avec ce modèle (AD-2, instanciation sur action explicite d'assignation uniquement)", async () => {
+      const { dayTemplateId } = await seedTemplateWithBlock()
+      const routineTaskId = await seedRoutineTask()
+      await db.plannedDays.add({ id: crypto.randomUUID(), date: '2026-08-12', dayTemplateId })
+
+      render(<ConfigurationView />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
+      const blockRow = (await screen.findByText('09:00 – 10:00')).closest('.configuration-view__block')
+      fireEvent.change(within(blockRow).getByLabelText('Attacher une routine'), {
+        target: { value: routineTaskId },
+      })
+      fireEvent.click(within(blockRow).getByRole('button', { name: 'Attacher' }))
+
+      await waitFor(async () => {
+        expect(await db.templateRoutines.count()).toBe(1)
+      })
+      // Aucun clone n'apparaît sur la journée déjà planifiée : l'attachement
+      // seul n'est pas une action d'assignation explicite.
+      const clones = (await db.tasks.toArray()).filter((task) => task.sourceRoutineId === routineTaskId)
+      expect(clones).toHaveLength(0)
+    })
+
+    it('affiche une erreur si on clique sur Attacher sans avoir choisi de routine', async () => {
+      await seedTemplateWithBlock()
+
+      render(<ConfigurationView />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
+      const blockRow = (await screen.findByText('09:00 – 10:00')).closest('.configuration-view__block')
+
+      fireEvent.click(within(blockRow).getByRole('button', { name: 'Attacher' }))
+
+      expect(await screen.findByText(/choisissez une routine/i)).toBeInTheDocument()
+      expect(await db.templateRoutines.count()).toBe(0)
+    })
+
+    it('détache une Routine sans toucher aux clones déjà instanciés dans des journées existantes', async () => {
+      const { blockId } = await seedTemplateWithBlock()
+      const routineTaskId = await seedRoutineTask()
+      const templateRoutineId = crypto.randomUUID()
+      await db.templateRoutines.add({ id: templateRoutineId, timeBlockId: blockId, taskId: routineTaskId })
+      const plannedDayId = crypto.randomUUID()
+      await db.plannedDays.add({ id: plannedDayId, date: '2026-08-12', dayTemplateId: crypto.randomUUID() })
+      const cloneId = crypto.randomUUID()
+      await db.tasks.add({
+        id: cloneId,
+        title: 'Prendre médicaments',
+        status: 'inbox',
+        createdAt: new Date().toISOString(),
+        isRoutine: false,
+        sourceRoutineId: routineTaskId,
+        plannedDayId,
+        timeBlockId: blockId,
+        checklist: [],
+      })
+
+      render(<ConfigurationView />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
+      const blockRow = (await screen.findByText('09:00 – 10:00')).closest('.configuration-view__block')
+
+      fireEvent.click(await within(blockRow).findByRole('button', { name: /détacher la routine/i }))
+
+      await waitFor(async () => {
+        expect(await db.templateRoutines.count()).toBe(0)
+      })
+      // Le clone déjà instancié dans la journée existante reste inchangé.
+      expect(await db.tasks.get(cloneId)).toMatchObject({ plannedDayId, timeBlockId: blockId })
+    })
+
+    it('affiche « Aucune routine attachée » quand la Plage n’a aucune Routine', async () => {
+      await seedTemplateWithBlock()
+
+      render(<ConfigurationView />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
+
+      expect(await screen.findByText('Aucune routine attachée.')).toBeInTheDocument()
+    })
+
+    it('archiver la Plage (Story 6.1) ne purge pas ses attachements templateRoutines (aucun nettoyage requis, spec-6-2 Design Notes)', async () => {
+      const { blockId } = await seedTemplateWithBlock()
+      const routineTaskId = await seedRoutineTask()
+      await db.templateRoutines.add({ id: crypto.randomUUID(), timeBlockId: blockId, taskId: routineTaskId })
+
+      render(<ConfigurationView />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
+      const blockRow = (await screen.findByText('09:00 – 10:00')).closest('.configuration-view__block')
+      fireEvent.click(within(blockRow).getByRole('button', { name: 'Supprimer la plage 09:00 – 10:00' }))
+      const dialog = document.querySelector('dialog[aria-label="Confirmation de suppression"]')
+      await waitFor(() => expect(dialog.open).toBe(true))
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Supprimer' }))
+
+      await waitFor(async () => {
+        expect(await db.timeBlocks.get(blockId)).toMatchObject({ archived: true })
+      })
+      expect(await db.templateRoutines.count()).toBe(1)
+    })
+
+    it('rejette un attachement (taskId, timeBlockId) déjà existant, sans créer de doublon', async () => {
+      const { blockId } = await seedTemplateWithBlock()
+      const routineTaskId = await seedRoutineTask()
+      await db.templateRoutines.add({ id: crypto.randomUUID(), timeBlockId: blockId, taskId: routineTaskId })
+
+      render(<ConfigurationView />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
+      const blockRow = (await screen.findByText('09:00 – 10:00')).closest('.configuration-view__block')
+
+      fireEvent.change(within(blockRow).getByLabelText('Attacher une routine'), {
+        target: { value: routineTaskId },
+      })
+      fireEvent.click(within(blockRow).getByRole('button', { name: 'Attacher' }))
+
+      expect(await screen.findByText(/déjà attachée à cette plage/i)).toBeInTheDocument()
+      expect(await db.templateRoutines.count()).toBe(1)
+    })
+
+    it('permet de rattacher la MÊME routine à une AUTRE Plage (le doublon n’est rejeté que sur la paire exacte)', async () => {
+      const { dayTemplateId, blockId: blockIdA } = await seedTemplateWithBlock()
+      const blockIdB = crypto.randomUUID()
+      await db.timeBlocks.add({
+        id: blockIdB,
+        dayTemplateId,
+        categoryId: null,
+        startTime: '14:00',
+        endTime: '15:00',
+      })
+      const routineTaskId = await seedRoutineTask()
+      await db.templateRoutines.add({ id: crypto.randomUUID(), timeBlockId: blockIdA, taskId: routineTaskId })
+
+      render(<ConfigurationView />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
+      const blockRowB = (await screen.findByText('14:00 – 15:00')).closest('.configuration-view__block')
+
+      fireEvent.change(within(blockRowB).getByLabelText('Attacher une routine'), {
+        target: { value: routineTaskId },
+      })
+      fireEvent.click(within(blockRowB).getByRole('button', { name: 'Attacher' }))
+
+      await waitFor(async () => {
+        expect(await db.templateRoutines.count()).toBe(2)
+      })
+    })
+
+    it("rejette l'attache si la tâche sélectionnée n'est plus une routine au moment de l'écriture (sélection périmée)", async () => {
+      await seedTemplateWithBlock()
+      const routineTaskId = await seedRoutineTask()
+
+      render(<ConfigurationView />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
+      const blockRow = (await screen.findByText('09:00 – 10:00')).closest('.configuration-view__block')
+      fireEvent.change(within(blockRow).getByLabelText('Attacher une routine'), {
+        target: { value: routineTaskId },
+      })
+
+      // La case « Routine » est retirée APRÈS le choix dans le sélecteur, mais
+      // AVANT le clic sur Attacher : la re-vérification doit avoir lieu dans la
+      // transaction d'écriture, pas seulement sur l'instantané de rendu.
+      await db.tasks.update(routineTaskId, { isRoutine: false })
+      fireEvent.click(within(blockRow).getByRole('button', { name: 'Attacher' }))
+
+      expect(await screen.findByText(/n'est plus une routine/i)).toBeInTheDocument()
+      expect(await db.templateRoutines.count()).toBe(0)
+    })
+
+    it('réinitialise la sélection et le message d’erreur de routine en changeant de modèle', async () => {
+      await seedTemplateWithBlock()
+      const otherDayTemplateId = crypto.randomUUID()
+      await db.dayTemplates.add({ id: otherDayTemplateId, name: 'Week-end' })
+
+      render(<ConfigurationView />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
+      const blockRow = (await screen.findByText('09:00 – 10:00')).closest('.configuration-view__block')
+
+      // Déclenche le message d'erreur "Choisissez une routine…".
+      fireEvent.click(within(blockRow).getByRole('button', { name: 'Attacher' }))
+      expect(await screen.findByText(/choisissez une routine/i)).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Week-end' }))
+
+      expect(screen.queryByText(/choisissez une routine/i)).not.toBeInTheDocument()
+
+      // Reviens sur Télétravail : le sélecteur de la Plage doit être revenu au
+      // placeholder, pas être resté sur une sélection d'un tour précédent.
+      fireEvent.click(screen.getByRole('button', { name: 'Télétravail' }))
+      const blockRowAgain = (await screen.findByText('09:00 – 10:00')).closest('.configuration-view__block')
+      expect(within(blockRowAgain).getByLabelText('Attacher une routine')).toHaveValue('')
+    })
+
+    it("un clone (sourceRoutineId défini) n'est jamais renvoyé au Dépôt par performArchiveDayTemplate", async () => {
+      const dayTemplateId = crypto.randomUUID()
+      await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+      const plannedDayId = crypto.randomUUID()
+      await db.plannedDays.add({ id: plannedDayId, date: '2026-08-01', dayTemplateId })
+      const cloneId = crypto.randomUUID()
+      await db.tasks.add({
+        id: cloneId,
+        title: 'Prendre médicaments',
+        status: 'inbox',
+        createdAt: new Date().toISOString(),
+        isRoutine: false,
+        sourceRoutineId: crypto.randomUUID(),
+        plannedDayId,
+        timeBlockId: null,
+        checklist: [],
+      })
+
+      render(<ConfigurationView />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
+
+      fireEvent.click(screen.getByRole('button', { name: 'Supprimer Télétravail' }))
+      const dialog = document.querySelector('dialog[aria-label="Confirmation de suppression"]')
+      await waitFor(() => expect(dialog.open).toBe(true))
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Supprimer' }))
+
+      await waitFor(async () => {
+        expect(await db.dayTemplates.get(dayTemplateId)).toMatchObject({ archived: true })
+      })
+      // Reste attaché au PlannedDay désormais archivé, à son emplacement
+      // d'origine — jamais renvoyé au Dépôt comme le serait une tâche normale.
+      expect(await db.tasks.get(cloneId)).toMatchObject({ plannedDayId, timeBlockId: null })
+    })
+
+    it("affiche « Tâche supprimée » avec un bouton Détacher fonctionnel pour un attachement orphelin", async () => {
+      const { blockId } = await seedTemplateWithBlock()
+      const orphanTemplateRoutineId = crypto.randomUUID()
+      // Aucune tâche db.tasks ne correspond à ce taskId : simule une tâche
+      // supprimée sans nettoyage en cascade de `templateRoutines` (Design
+      // Notes spec-6-2).
+      await db.templateRoutines.add({
+        id: orphanTemplateRoutineId,
+        timeBlockId: blockId,
+        taskId: crypto.randomUUID(),
+      })
+
+      render(<ConfigurationView />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
+      const blockRow = (await screen.findByText('09:00 – 10:00')).closest('.configuration-view__block')
+
+      expect(await within(blockRow).findByText('Tâche supprimée')).toBeInTheDocument()
+      const detachButton = within(blockRow).getByRole('button', { name: /détacher la routine supprimée/i })
+
+      fireEvent.click(detachButton)
+
+      await waitFor(async () => {
+        expect(await db.templateRoutines.get(orphanTemplateRoutineId)).toBeUndefined()
+      })
+    })
+
+    it('pin : un clone de Routine est traité comme toute tâche par performArchiveTimeBlock (repli « Jour entier », Story 6.1 non modifiée)', async () => {
+      // Test de pin (spec-6-2, revue round 2), pas un changement de code :
+      // supprimer une Plage n'est pas un mécanisme de retour au Dépôt, c'est
+      // le comportement « Jour entier » déjà établi par la Story 6.1 pour
+      // TOUTE tâche — un clone n'y fait pas exception, ce n'est pas une
+      // régression à corriger.
+      const { blockId } = await seedTemplateWithBlock()
+      const plannedDayId = crypto.randomUUID()
+      await db.plannedDays.add({ id: plannedDayId, date: '2026-08-10', dayTemplateId: crypto.randomUUID() })
+      const cloneId = crypto.randomUUID()
+      await db.tasks.add({
+        id: cloneId,
+        title: 'Prendre médicaments',
+        status: 'planned',
+        createdAt: new Date().toISOString(),
+        isRoutine: false,
+        sourceRoutineId: crypto.randomUUID(),
+        plannedDayId,
+        timeBlockId: blockId,
+        checklist: [],
+      })
+
+      render(<ConfigurationView />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
+      await screen.findByText('09:00 – 10:00')
+
+      fireEvent.click(screen.getByRole('button', { name: 'Supprimer la plage 09:00 – 10:00' }))
+      const dialog = document.querySelector('dialog[aria-label="Confirmation de suppression"]')
+      await waitFor(() => expect(dialog.open).toBe(true))
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Supprimer' }))
+
+      await waitFor(async () => {
+        expect(await db.timeBlocks.get(blockId)).toMatchObject({ archived: true })
+      })
+      // `timeBlockId` vidé, `plannedDayId` conservé : le clone devient « Jour
+      // entier » sur le même jour, jamais renvoyé au Dépôt ni supprimé.
+      expect(await db.tasks.get(cloneId)).toMatchObject({ plannedDayId, timeBlockId: null })
     })
   })
 })

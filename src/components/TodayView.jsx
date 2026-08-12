@@ -131,8 +131,18 @@ export function TodayView() {
     setIsSubmitting(true)
     setErrorMsg('')
     try {
-      await db.tasks.update(taskId, { plannedDayId: plannedDay.id, timeBlockId: blockId })
-      if (suggestionBlockId === blockId) setSuggestionBlockId(null)
+      const wasAssigned = await db.transaction('rw', db.tasks, async () => {
+        // Une Routine (`isRoutine:true`) ne quitte jamais le Dépôt, y compris
+        // par assignation manuelle (glisser-déposer ou sélecteur) — Story 6.2,
+        // AC déjà approuvée. Re-vérifiée ici plutôt que sur un instantané de
+        // rendu périmé, même précaution que le garde d'attache de
+        // ConfigurationView.jsx (AD-7).
+        const currentTask = await db.tasks.get(taskId)
+        if (!currentTask || currentTask.isRoutine) return false
+        await db.tasks.update(taskId, { plannedDayId: plannedDay.id, timeBlockId: blockId })
+        return true
+      })
+      if (wasAssigned && suggestionBlockId === blockId) setSuggestionBlockId(null)
     } catch (err) {
       console.error(err)
       setErrorMsg("Impossible d'affecter cette tâche pour le moment.")

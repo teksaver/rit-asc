@@ -322,8 +322,9 @@ export function TaskCard({
         </button>
       </div>
 
-      {(category || priorityLabel) && (
+      {(category || priorityLabel || task.isRoutine) && (
         <div className="task-card__tags">
+          {task.isRoutine && <span className="task-card__tag task-card__tag--routine">Routine</span>}
           {category && (
             <span
               className="task-card__tag"

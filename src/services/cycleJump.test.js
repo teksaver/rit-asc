@@ -26,7 +26,14 @@ async function makePlannedDay({ date, dayTemplateId }) {
   return id
 }
 
-async function makeTask({ priority, categoryId, plannedDayId, timeBlockId = null, status = 'inbox' }) {
+async function makeTask({
+  priority,
+  categoryId,
+  plannedDayId,
+  timeBlockId = null,
+  status = 'inbox',
+  sourceRoutineId,
+}) {
   const id = crypto.randomUUID()
   await db.tasks.add({
     id,
@@ -37,6 +44,7 @@ async function makeTask({ priority, categoryId, plannedDayId, timeBlockId = null
     categoryId,
     plannedDayId,
     timeBlockId,
+    ...(sourceRoutineId ? { sourceRoutineId } : {}),
   })
   return id
 }
@@ -176,6 +184,29 @@ describe('executeCycleJump', () => {
 
     await executeCycleJump(db, '2026-07-06')
 
+    const task = await db.tasks.get(taskId)
+    expect(task.plannedDayId).toBe(pastPlannedDayId)
+    expect(task.timeBlockId).toBe(timeBlockId)
+  })
+
+  it("ignore un clone de Routine (sourceRoutineId défini) même non coché et en retard (Story 6.2, décision produit du 2026-08-12)", async () => {
+    const categoryId = await makeCategory()
+    const dayTemplateId = await makeDayTemplate()
+    const timeBlockId = await makeTimeBlock({ dayTemplateId, categoryId })
+    const pastPlannedDayId = await makePlannedDay({ date: '2026-07-05', dayTemplateId })
+    await makePlannedDay({ date: '2026-07-07', dayTemplateId })
+    const taskId = await makeTask({
+      priority: 'should',
+      categoryId,
+      plannedDayId: pastPlannedDayId,
+      timeBlockId,
+      sourceRoutineId: crypto.randomUUID(),
+    })
+
+    await executeCycleJump(db, '2026-07-06')
+
+    // Reste sur place, à son emplacement d'origine : ni déplacé vers la plage
+    // future correspondante, ni renvoyé au Dépôt.
     const task = await db.tasks.get(taskId)
     expect(task.plannedDayId).toBe(pastPlannedDayId)
     expect(task.timeBlockId).toBe(timeBlockId)

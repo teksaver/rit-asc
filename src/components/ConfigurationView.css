@@ -192,12 +192,21 @@
 
 .configuration-view__block {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
+  flex-direction: column;
   gap: var(--spacing-sm);
   padding: var(--spacing-sm) var(--spacing-md);
   border-radius: var(--radius-lg);
   animation: configuration-block-enter 0.25s ease-out;
+}
+
+/* Ligne horaire + actions (Modifier/Supprimer) : anciennement les enfants
+   directs de `.configuration-view__block`, extraits dans leur propre ligne
+   quand la Story 6.2 a ajouté la section Routines juste en-dessous. */
+.configuration-view__block-main {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--spacing-sm);
 }
 
 .configuration-view__block-info {
@@ -209,6 +218,49 @@
 .configuration-view__block-actions {
   display: flex;
   gap: var(--spacing-sm);
+}
+
+/* Routines attachées à une Plage Horaire (Story 6.2). */
+.configuration-view__block-routines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+  padding-top: var(--spacing-sm);
+  border-top: 1px solid var(--color-muted);
+}
+
+.configuration-view__block-routines-heading {
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text-secondary);
+}
+
+.configuration-view__routine-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-sm);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.configuration-view__routine-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--color-surface);
+  border-radius: var(--radius-full);
+  padding: 2px 4px 2px 12px;
+  font-size: 0.8125rem;
+  color: var(--color-text-primary);
+}
+
+.configuration-view__routine-attach {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-sm);
+  align-items: flex-end;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -18,6 +18,21 @@
   margin: 0;
 }
 
+.task-enrichment__checkbox-label {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  font-size: 0.875rem;
+  color: var(--color-text-primary);
+  min-height: 44px;
+}
+
+.task-enrichment__checkbox-label input {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+
 .task-enrichment__pills {
   display: flex;
   flex-wrap: wrap;

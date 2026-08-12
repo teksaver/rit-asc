@@ -73,6 +73,7 @@ describe('WeekView', () => {
     await db.dayTemplates.clear()
     await db.timeBlocks.clear()
     await db.plannedDays.clear()
+    await db.templateRoutines.clear()
   })
 
   afterEach(() => {
@@ -730,7 +731,7 @@ describe('WeekView', () => {
       await seedInboxTask('Tâche A')
       await seedInboxTask('Tâche B')
       let resolveUpdate
-      vi.spyOn(db.tasks, 'update').mockImplementationOnce(
+      const updateSpy = vi.spyOn(db.tasks, 'update').mockImplementationOnce(
         () =>
           new Promise((resolve) => {
             resolveUpdate = resolve
@@ -750,6 +751,10 @@ describe('WeekView', () => {
       expect(taskBCard).not.toHaveAttribute('aria-busy', 'true')
       expect(within(taskBCard).getByLabelText('Affecter à')).not.toHaveAttribute('aria-disabled', 'true')
 
+      // `update` n'est plus appelé de façon synchrone depuis la garde Routine
+      // (Story 6.2, revue round 2) : la transaction relit d'abord la tâche
+      // pour vérifier `isRoutine` avant d'écrire.
+      await waitFor(() => expect(updateSpy).toHaveBeenCalled())
       resolveUpdate()
       await waitFor(() => expect(taskACard).not.toHaveAttribute('aria-busy', 'true'))
     })
@@ -788,7 +793,7 @@ describe('WeekView', () => {
       })
       await seedInboxTask('Préparer le rapport')
       let resolveUpdate
-      vi.spyOn(db.tasks, 'update').mockImplementationOnce(
+      const updateSpy = vi.spyOn(db.tasks, 'update').mockImplementationOnce(
         () =>
           new Promise((resolve) => {
             resolveUpdate = resolve
@@ -802,6 +807,9 @@ describe('WeekView', () => {
         target: { value: `${plannedDayId}::${timeBlockId}` },
       })
 
+      // Cf. le test précédent : `update` est désormais appelé depuis
+      // l'intérieur de la transaction, après la lecture de garde Routine.
+      await waitFor(() => expect(updateSpy).toHaveBeenCalled())
       unmount()
       resolveUpdate()
       await act(async () => {
@@ -824,7 +832,7 @@ describe('WeekView', () => {
       await seedInboxTask('Préparer le rapport')
       vi.spyOn(console, 'error').mockImplementation(() => {})
       let rejectUpdate
-      vi.spyOn(db.tasks, 'update').mockImplementationOnce(
+      const updateSpy = vi.spyOn(db.tasks, 'update').mockImplementationOnce(
         () =>
           new Promise((unusedResolve, reject) => {
             rejectUpdate = reject
@@ -846,6 +854,9 @@ describe('WeekView', () => {
       expect(taskCard).toHaveAttribute('aria-busy', 'true')
       expect(within(taskCard).getByLabelText('Affecter à')).toHaveAttribute('aria-disabled', 'true')
 
+      // Cf. tests précédents : `update` est désormais appelé depuis l'intérieur
+      // de la transaction, après la lecture de garde Routine.
+      await waitFor(() => expect(updateSpy).toHaveBeenCalled())
       await act(async () => {
         rejectUpdate(new Error('boom'))
         await Promise.resolve()
@@ -867,7 +878,8 @@ describe('WeekView', () => {
       vi.spyOn(console, 'error').mockImplementation(() => {})
       let rejectA
       let rejectB
-      vi.spyOn(db.tasks, 'update')
+      const updateSpy = vi
+        .spyOn(db.tasks, 'update')
         .mockImplementationOnce(
           () =>
             new Promise((unusedResolve, reject) => {
@@ -891,6 +903,11 @@ describe('WeekView', () => {
       fireEvent.change(within(cardA).getByLabelText('Affecter à'), { target: { value: dropValue } })
       fireEvent.change(within(cardB).getByLabelText('Affecter à'), { target: { value: dropValue } })
 
+      // Cf. tests précédents : `update` est désormais appelé depuis l'intérieur
+      // de la transaction, après la lecture de garde Routine — les DEUX appels
+      // doivent avoir atteint ce point avant de rejeter, sinon `rejectB` n'est
+      // pas encore assigné.
+      await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(2))
       await act(async () => {
         rejectA(new Error('boom'))
         await Promise.resolve()
@@ -1590,6 +1607,241 @@ describe('WeekView', () => {
         expect(screen.queryByRole('alert')).toBeNull()
         expect(await db.plannedDays.toArray()).toHaveLength(2)
       })
+    })
+  })
+
+  describe('Instanciation des clones de Routine (Story 6.2)', () => {
+    async function seedRoutineTemplate({ startTime = '09:00', endTime = '10:00' } = {}) {
+      const dayTemplateId = crypto.randomUUID()
+      await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+      const timeBlockId = crypto.randomUUID()
+      await db.timeBlocks.add({ id: timeBlockId, dayTemplateId, categoryId: null, startTime, endTime })
+      const routineTaskId = crypto.randomUUID()
+      await db.tasks.add({
+        id: routineTaskId,
+        title: 'Prendre médicaments',
+        status: 'inbox',
+        createdAt: new Date().toISOString(),
+        categoryId: null,
+        priority: 'must',
+        checklist: [],
+        plannedDayId: UNASSIGNED_PLANNED_DAY_ID,
+        timeBlockId: null,
+        isRoutine: true,
+      })
+      await db.templateRoutines.add({ id: crypto.randomUUID(), timeBlockId, taskId: routineTaskId })
+      return { dayTemplateId, timeBlockId, routineTaskId }
+    }
+
+    it('instancie un clone de Routine lors de l’assignation directe d’un modèle à une date', async () => {
+      const { dayTemplateId, timeBlockId, routineTaskId } = await seedRoutineTemplate()
+
+      render(<WeekView />)
+      const mondayRow = (await screen.findByText('Lundi 06/07')).closest('li.week-view__day')
+      fireEvent.change(within(mondayRow).getByLabelText('Journée type'), { target: { value: dayTemplateId } })
+      fireEvent.click(within(mondayRow).getByRole('button', { name: 'Assigner' }))
+
+      await waitFor(async () => {
+        const plannedDay = await db.plannedDays.where('date').equals('2026-07-06').first()
+        const clones = await db.tasks.where('plannedDayId').equals(plannedDay.id).toArray()
+        expect(clones).toHaveLength(1)
+        expect(clones[0]).toMatchObject({
+          title: 'Prendre médicaments',
+          isRoutine: false,
+          sourceRoutineId: routineTaskId,
+          timeBlockId,
+          status: 'inbox',
+        })
+      })
+      // La Routine source reste au Dépôt, jamais consommée par l'instanciation.
+      expect(await db.tasks.get(routineTaskId)).toMatchObject({ isRoutine: true })
+    })
+
+    it('n’instancie pas de second clone quand la même date est réassignée au même modèle (idempotence)', async () => {
+      const { dayTemplateId } = await seedRoutineTemplate()
+      const plannedDayId = crypto.randomUUID()
+      await db.plannedDays.add({ id: plannedDayId, date: '2026-07-06', dayTemplateId })
+
+      render(<WeekView />)
+      const mondayRow = (await screen.findByText('Lundi 06/07')).closest('li.week-view__day')
+      fireEvent.change(within(mondayRow).getByLabelText('Journée type'), { target: { value: dayTemplateId } })
+      fireEvent.click(within(mondayRow).getByRole('button', { name: 'Assigner' }))
+
+      // Une journée est déjà planifiée à cette date : confirmation demandée.
+      const dialog = document.querySelector('.week-view__assign-dialog')
+      await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Confirmer' })).toBeInTheDocument())
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Confirmer' }))
+
+      await waitFor(async () => {
+        const clones = await db.tasks.where('plannedDayId').equals(plannedDayId).toArray()
+        expect(clones).toHaveLength(1)
+      })
+    })
+
+    it('instancie un clone pour chaque date dupliquée sur la semaine suivante', async () => {
+      const { dayTemplateId, timeBlockId, routineTaskId } = await seedRoutineTemplate()
+      await db.plannedDays.add({ id: crypto.randomUUID(), date: '2026-07-06', dayTemplateId })
+
+      render(<WeekView />)
+      await screen.findByText('Lundi 06/07')
+      fireEvent.click(screen.getByRole('button', { name: 'Dupliquer sur la semaine suivante' }))
+
+      await waitFor(async () => {
+        const nextMonday = await db.plannedDays.where('date').equals('2026-07-13').first()
+        expect(nextMonday).toBeDefined()
+        const clones = await db.tasks.where('plannedDayId').equals(nextMonday.id).toArray()
+        expect(clones).toHaveLength(1)
+        expect(clones[0]).toMatchObject({ sourceRoutineId: routineTaskId, timeBlockId, isRoutine: false })
+      })
+    })
+
+    it('n’instancie pas de Routine attachée à une Plage archivée (Story 6.1, soft delete)', async () => {
+      const dayTemplateId = crypto.randomUUID()
+      await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+      const timeBlockId = crypto.randomUUID()
+      await db.timeBlocks.add({
+        id: timeBlockId,
+        dayTemplateId,
+        categoryId: null,
+        startTime: '09:00',
+        endTime: '10:00',
+        archived: true,
+      })
+      const routineTaskId = crypto.randomUUID()
+      await db.tasks.add({
+        id: routineTaskId,
+        title: 'Prendre médicaments',
+        status: 'inbox',
+        createdAt: new Date().toISOString(),
+        isRoutine: true,
+        plannedDayId: UNASSIGNED_PLANNED_DAY_ID,
+        timeBlockId: null,
+        checklist: [],
+      })
+      await db.templateRoutines.add({ id: crypto.randomUUID(), timeBlockId, taskId: routineTaskId })
+
+      render(<WeekView />)
+      const mondayRow = (await screen.findByText('Lundi 06/07')).closest('li.week-view__day')
+      fireEvent.change(within(mondayRow).getByLabelText('Journée type'), { target: { value: dayTemplateId } })
+      fireEvent.click(within(mondayRow).getByRole('button', { name: 'Assigner' }))
+
+      await waitFor(async () => {
+        const plannedDay = await db.plannedDays.where('date').equals('2026-07-06').first()
+        expect(plannedDay).toBeDefined()
+      })
+      const plannedDay = await db.plannedDays.where('date').equals('2026-07-06').first()
+      expect(await db.tasks.where('plannedDayId').equals(plannedDay.id).count()).toBe(0)
+    })
+
+    it("un clone (sourceRoutineId défini) n'est jamais renvoyé au Dépôt par la branche existingNext de performDuplicate (revue du 2026-08-12)", async () => {
+      const dayTemplateId = crypto.randomUUID()
+      const otherId = crypto.randomUUID()
+      await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+      await db.dayTemplates.add({ id: otherId, name: 'Week-end' })
+      // Lundi de la semaine SOURCE vide : la duplication va donc ARCHIVER le
+      // lundi de la semaine CIBLE (déjà planifié), déclenchant la branche
+      // `existingNext` — mercredi porte une affectation pour que la semaine
+      // source ne soit pas jugée totalement vide.
+      await db.plannedDays.add({ id: crypto.randomUUID(), date: '2026-07-08', dayTemplateId })
+      const existingNextMondayId = crypto.randomUUID()
+      await db.plannedDays.add({ id: existingNextMondayId, date: '2026-07-13', dayTemplateId: otherId })
+      const cloneId = crypto.randomUUID()
+      await db.tasks.add({
+        id: cloneId,
+        title: 'Prendre médicaments',
+        status: 'inbox',
+        createdAt: new Date().toISOString(),
+        isRoutine: false,
+        sourceRoutineId: crypto.randomUUID(),
+        plannedDayId: existingNextMondayId,
+        timeBlockId: null,
+        checklist: [],
+      })
+
+      render(<WeekView />)
+      await screen.findByText('Lundi 06/07')
+      fireEvent.click(screen.getByRole('button', { name: 'Dupliquer sur la semaine suivante' }))
+      const dialog = document.querySelector('.week-view__assign-dialog')
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Confirmer' }))
+
+      await waitFor(async () => {
+        expect(await db.plannedDays.get(existingNextMondayId)).toMatchObject({ archived: true })
+      })
+      // Le clone reste attaché au PlannedDay archivé, à son emplacement
+      // d'origine — jamais renvoyé au Dépôt comme le serait une tâche normale.
+      expect(await db.tasks.get(cloneId)).toMatchObject({
+        plannedDayId: existingNextMondayId,
+        timeBlockId: null,
+      })
+    })
+  })
+
+  describe('Une Routine ne quitte jamais le Dépôt (Story 6.2, revue round 2)', () => {
+    async function seedRoutineInboxTask(title = 'Prendre médicaments') {
+      const taskId = crypto.randomUUID()
+      await db.tasks.add({
+        id: taskId,
+        title,
+        status: 'inbox',
+        createdAt: new Date().toISOString(),
+        category: null,
+        priority: null,
+        categoryId: null,
+        plannedDayId: UNASSIGNED_PLANNED_DAY_ID,
+        timeBlockId: null,
+        checklist: [],
+        isRoutine: true,
+      })
+      return taskId
+    }
+
+    it('refuse l’assignation manuelle d’une Routine via le sélecteur accessible', async () => {
+      const { plannedDayId, timeBlockId } = await seedPlannedDay({
+        date: '2026-07-06',
+        templateName: 'Lundi type',
+        block: { startTime: '09:00', endTime: '10:00' },
+      })
+      const taskId = await seedRoutineInboxTask()
+
+      render(<WeekView />)
+
+      const taskRow = (await screen.findByText('Prendre médicaments')).closest('.task-card')
+      fireEvent.change(within(taskRow).getByLabelText('Affecter à'), {
+        target: { value: `${plannedDayId}::${timeBlockId}` },
+      })
+
+      // Laisse le temps à une éventuelle écriture asynchrone de se produire.
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      const task = await db.tasks.get(taskId)
+      expect(task).toMatchObject({ plannedDayId: UNASSIGNED_PLANNED_DAY_ID, timeBlockId: null })
+      // Toujours visible dans le Dépôt, jamais dans la plage ciblée.
+      expect(await screen.findByText('Prendre médicaments')).toBeInTheDocument()
+    })
+
+    it('refuse l’assignation manuelle d’une Routine par glisser-déposer', async () => {
+      const { plannedDayId } = await seedPlannedDay({
+        date: '2026-07-06',
+        templateName: 'Lundi type',
+        block: { startTime: '09:00', endTime: '10:00' },
+      })
+      const taskId = await seedRoutineInboxTask()
+
+      render(<WeekView />)
+
+      const blockRow = (
+        await screen.findByText(/09:00.*10:00/, { selector: '.week-view__block-time' })
+      ).closest('[data-time-block]')
+      document.elementFromPoint = () => blockRow
+
+      const taskCard = (await screen.findByText('Prendre médicaments')).closest('.task-card')
+      fireEvent.pointerDown(taskCard, { clientX: 0, clientY: 0, pointerId: 1, isPrimary: true })
+      fireEvent.pointerMove(taskCard, { clientX: 5, clientY: 120, pointerId: 1, isPrimary: true })
+      fireEvent.pointerUp(taskCard, { clientX: 5, clientY: 120, pointerId: 1, isPrimary: true })
+
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      const task = await db.tasks.get(taskId)
+      expect(task).toMatchObject({ plannedDayId: UNASSIGNED_PLANNED_DAY_ID, timeBlockId: null })
+      expect(plannedDayId).toBeTruthy()
     })
   })
 

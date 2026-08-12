@@ -5,6 +5,7 @@ import { db, UNASSIGNED_PLANNED_DAY_ID } from '../db'
 import { useIsMounted } from '../hooks/useIsMounted'
 import { useMediaQuery } from '../hooks/useMediaQuery'
 import { useTodayISO } from '../hooks/useTodayISO'
+import { instantiateRoutineClones } from '../services/routines'
 import { addDays, getWeekRange, parseISODate } from '../services/weekRange'
 import { TaskCard } from './TaskCard'
 import { TaskListItem } from './TaskListItem'
@@ -242,7 +243,16 @@ export function WeekView() {
     rescueFocusFromBanner()
     setError(null)
     try {
-      await db.tasks.update(taskId, { plannedDayId, timeBlockId: timeBlockId || null })
+      await db.transaction('rw', db.tasks, async () => {
+        // Une Routine (`isRoutine:true`) ne quitte jamais le Dépôt, y compris
+        // par assignation manuelle (glisser-déposer ou sélecteur) — Story 6.2,
+        // AC déjà approuvée. Re-vérifiée ici plutôt que sur un instantané de
+        // rendu périmé, même précaution que le garde d'attache de
+        // ConfigurationView.jsx (AD-7).
+        const currentTask = await db.tasks.get(taskId)
+        if (!currentTask || currentTask.isRoutine) return
+        await db.tasks.update(taskId, { plannedDayId, timeBlockId: timeBlockId || null })
+      })
     } catch (err) {
       console.error(err)
       if (isMountedRef.current) {
@@ -310,13 +320,17 @@ export function WeekView() {
   // préserver), et une seconde ligne ACTIVE ne peut pas naître sur une date
   // qui en a déjà une, puisque son id est réutilisé.
   const upsertPlannedDay = (date, dayTemplateId) =>
-    db.transaction('rw', db.plannedDays, async () => {
+    db.transaction('rw', db.plannedDays, db.tasks, db.timeBlocks, db.templateRoutines, async () => {
       const existingActive = await db.plannedDays
         .where('date')
         .equals(date)
         .and((plannedDay) => !plannedDay.archived)
         .first()
-      await db.plannedDays.put({ id: existingActive?.id ?? crypto.randomUUID(), date, dayTemplateId })
+      const plannedDayId = existingActive?.id ?? crypto.randomUUID()
+      await db.plannedDays.put({ id: plannedDayId, date, dayTemplateId })
+      // Instanciation des clones de Routine (Story 6.2, AD-9) : action
+      // utilisateur explicite (assignation), jamais en tâche de fond (AD-2).
+      await instantiateRoutineClones(dayTemplateId, plannedDayId)
     })
 
   const openPlanConfirm = (action, triggerElement) => {
@@ -404,7 +418,7 @@ export function WeekView() {
     setPlanError(null)
     let sourceWeekWasEmpty = false
     try {
-      await db.transaction('rw', db.plannedDays, db.tasks, async () => {
+      await db.transaction('rw', db.plannedDays, db.tasks, db.timeBlocks, db.templateRoutines, async () => {
         // Les deux semaines sont relues ici, et non reprises des snapshots
         // `useLiveQuery` : même raison que dans `upsertPlannedDay`. On écrit en
         // direct plutôt que de repasser par `upsertPlannedDay`, qui relirait la
@@ -441,11 +455,16 @@ export function WeekView() {
           const current = currentRowsByDate[date]
           const existingNext = nextRowsByDate[nextDate]
           if (current) {
+            const nextPlannedDayId = existingNext?.id ?? crypto.randomUUID()
             await db.plannedDays.put({
-              id: existingNext?.id ?? crypto.randomUUID(),
+              id: nextPlannedDayId,
               date: nextDate,
               dayTemplateId: current.dayTemplateId,
             })
+            // Même instanciation que l'assignation directe (Story 6.2, AD-9) :
+            // la duplication de semaine est un des 3 points d'écriture de
+            // `plannedDays` où une Routine attachée doit se replanifier.
+            await instantiateRoutineClones(current.dayTemplateId, nextPlannedDayId)
           } else if (existingNext) {
             // Archivé plutôt que supprimé : une tâche déjà terminée qui
             // référence ce `plannedDay` garde sa référence intacte. Les
@@ -456,7 +475,12 @@ export function WeekView() {
             await db.tasks
               .where('plannedDayId')
               .equals(existingNext.id)
-              .and((task) => task.status !== 'completed')
+              .and((task) => task.status !== 'completed' && !task.sourceRoutineId)
+              // Un clone de Routine (Story 6.2, `sourceRoutineId` défini) n'est
+              // jamais renvoyé au Dépôt par ce mécanisme, au même titre que
+              // `cycleJump.js` et `performArchiveDayTemplate`
+              // (ConfigurationView.jsx) : les 3 seuls mécanismes existants qui
+              // renvoient une tâche au Dépôt ou la déplacent l'excluent tous.
               .modify({ plannedDayId: UNASSIGNED_PLANNED_DAY_ID, timeBlockId: null })
           }
         }

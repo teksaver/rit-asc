@@ -221,6 +221,23 @@ db.version(12).stores({
   plannedDays: 'id, date, dayTemplateId',
 })
 
+// v13 ajoute `templateRoutines` (Story 6.2, AD-9) : associe une Routine
+// (`taskId`, une tâche du Dépôt marquée `isRoutine: true`) à une Plage
+// Horaire (`timeBlockId`) d'une Journée Type, sans jamais référencer de date.
+// Migration purement additive — une nouvelle table vide ne migre aucune
+// donnée existante, donc aucun `.upgrade()`. Pas d'index unique : plusieurs
+// Routines peuvent être attachées à la même Plage, et une Routine peut être
+// attachée à plusieurs Plages (cf. spec-6-2, Boundaries & Constraints).
+db.version(13).stores({
+  tasks:
+    'id, title, status, createdAt, category, priority, categoryId, plannedDayId, timeBlockId, [status+plannedDayId]',
+  categories: 'id, &name',
+  dayTemplates: 'id, name',
+  timeBlocks: 'id, dayTemplateId, categoryId, startTime, endTime',
+  plannedDays: 'id, date, dayTemplateId',
+  templateRoutines: 'id, timeBlockId, taskId',
+})
+
 // Last-resort recovery for a database that cannot be opened (e.g. a corrupted
 // store or a migration that aborted). Deletes the local database and reloads so
 // it is recreated from scratch at the current schema version. Data is lost, but

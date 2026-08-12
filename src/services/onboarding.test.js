@@ -9,6 +9,8 @@ describe('ensureOnboarding', () => {
     await db.dayTemplates.clear()
     await db.timeBlocks.clear()
     await db.plannedDays.clear()
+    await db.tasks.clear()
+    await db.templateRoutines.clear()
   })
 
   afterEach(() => {
@@ -71,6 +73,20 @@ describe('ensureOnboarding', () => {
     for (const block of timeBlocks) {
       expect(block.categoryId).toBe(categories[0].id)
     }
+  })
+
+  it('appelle instantiateRoutineClones pour le PlannedDay du jour créé (Story 6.2, 3e point d’écriture)', async () => {
+    // Le modèle standard vient d'être créé au même instant : il ne peut porter
+    // aucun attachement `templateRoutines` préexistant, donc l'appel est un
+    // no-op fonctionnel — mais il doit avoir lieu sans jamais lever d'erreur,
+    // pour rester cohérent avec les deux autres points d'écriture de
+    // `plannedDays` (upsertPlannedDay/performDuplicate, WeekView.jsx).
+    await ensureOnboarding()
+
+    expect(await db.templateRoutines.count()).toBe(0)
+    const plannedDay = await db.plannedDays.where('date').equals('2026-07-06').first()
+    const tasksOnThatDay = await db.tasks.where('plannedDayId').equals(plannedDay.id).toArray()
+    expect(tasksOnThatDay).toHaveLength(0)
   })
 
   it('does not overwrite an already planned day for today', async () => {

@@ -20,6 +20,7 @@ describe('TodayView', () => {
     await db.dayTemplates.clear()
     await db.timeBlocks.clear()
     await db.plannedDays.clear()
+    await db.templateRoutines.clear()
   })
 
   afterEach(() => {
@@ -651,6 +652,80 @@ describe('TodayView', () => {
 
       expect(await screen.findByText(/09:00.*10:00/)).toBeInTheDocument()
       expect(screen.queryByText(/14:00.*15:00/)).not.toBeInTheDocument()
+    })
+  })
+
+  describe('Une Routine ne quitte jamais le Dépôt (Story 6.2, revue round 2)', () => {
+    async function seedDayWithBlock() {
+      const dayTemplateId = crypto.randomUUID()
+      await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+      const blockId = crypto.randomUUID()
+      await db.timeBlocks.add({
+        id: blockId,
+        dayTemplateId,
+        categoryId: null,
+        startTime: '10:00',
+        endTime: '11:00',
+      })
+      await db.plannedDays.add({ id: crypto.randomUUID(), date: '2026-07-06', dayTemplateId })
+      return { blockId }
+    }
+
+    async function seedRoutineTask(title = 'Prendre médicaments') {
+      const id = crypto.randomUUID()
+      await db.tasks.add({
+        id,
+        title,
+        status: 'inbox',
+        createdAt: new Date().toISOString(),
+        category: null,
+        priority: null,
+        categoryId: null,
+        plannedDayId: '',
+        timeBlockId: null,
+        checklist: [],
+        isRoutine: true,
+      })
+      return id
+    }
+
+    it('refuse l’assignation manuelle via le sélecteur accessible', async () => {
+      const { blockId } = await seedDayWithBlock()
+      const taskId = await seedRoutineTask()
+
+      render(<TodayView />)
+
+      const taskRow = (await screen.findByText('Prendre médicaments')).closest('.task-card')
+      fireEvent.change(within(taskRow).getByLabelText('Affecter à'), {
+        target: { value: blockId },
+      })
+
+      // Laisse le temps à une éventuelle écriture asynchrone de se produire.
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      const task = await db.tasks.get(taskId)
+      expect(task).toMatchObject({ plannedDayId: '', timeBlockId: null })
+      expect(await screen.findByText('Prendre médicaments')).toBeInTheDocument()
+    })
+
+    it('refuse l’assignation manuelle par glisser-déposer', async () => {
+      await seedDayWithBlock()
+      const taskId = await seedRoutineTask()
+
+      render(<TodayView />)
+
+      const blockRow = (
+        await screen.findByText(/10:00.*11:00/, { selector: '.today-view__block-time' })
+      ).closest('[data-time-block]')
+      document.elementFromPoint = () => blockRow
+
+      const taskCard = (await screen.findByText('Prendre médicaments')).closest('.task-card')
+      fireEvent.pointerDown(taskCard, { clientX: 0, clientY: 0, pointerId: 1, isPrimary: true })
+      fireEvent.pointerMove(taskCard, { clientX: 5, clientY: 120, pointerId: 1, isPrimary: true })
+      fireEvent.pointerUp(taskCard, { clientX: 5, clientY: 120, pointerId: 1, isPrimary: true })
+
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      const task = await db.tasks.get(taskId)
+      expect(task).toMatchObject({ plannedDayId: '', timeBlockId: null })
     })
   })
 })

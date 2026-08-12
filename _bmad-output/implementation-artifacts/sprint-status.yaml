@@ -131,6 +131,11 @@ action_items:
     owner: "Sylvain"
     status: open
     note: "Aucune epic ne porte cet item depuis la suppression de l'Epic 7."
+  - epic: 6
+    action: "Vérifier manuellement la migration Dexie v12 sur un vrai navigateur AVANT toute mise en production (fin d'Epic 6)"
+    owner: "Sylvain"
+    status: open
+    note: "Décidé le 2026-08-12 : verrou de fin d'Epic 6, pas de la Story 6.1 — celle-ci ferme sur sa suite automatisée. Motif : `db.version(12)` (Story 6.1) retire l'index unique `plannedDays.&date`, et `fake-indexeddb` n'est pas un substitut fidèle à un vrai chemin d'upgrade IndexedDB. Si la migration avorte chez un vrai navigateur, l'utilisateur tombe sur l'écran d'erreur et n'a que `resetDatabase()` pour s'en sortir — donc perte de ses données. Protocole minimal : (1) ouvrir l'app sur une base créée AVANT ce changement (schéma v11) et confirmer qu'elle s'ouvre sans écran d'erreur ; (2) supprimer une journée planifiée puis replanifier la MÊME date, et confirmer que ça marche — c'est le blocage exact que la v12 lève ; (3) exporter puis réimporter une sauvegarde contenant une date supprimée-puis-replanifiée. À faire en même temps que le remplissage du tableau de résultats de `runbook-verification-navigateur-mobile.md`, resté vide (cf. action item Epic 3, `in-progress`), pour ne pas mobiliser deux fois un vrai appareil."
   - epic: 5
     action: "Créer une story dédiée pour la disparition silencieuse des tâches assignées marquées « terminée » puis retirées (aucune vue « Terminées » ne les rend accessibles ensuite)"
     owner: "Sylvain"

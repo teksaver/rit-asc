@@ -54,11 +54,12 @@ Le modèle des Journées Types a été créé mais manque de flexibilité : les 
 - Une confirmation explicite est demandée avant toute suppression destructive.
 - **Given** une tâche rattachée à un `PlannedDay` **When** elle est visible dans une vue **Then** cette vue lui offre un chemin de retrait (retour au Dépôt ou réaffectation à une plage), y compris lorsque son `timeBlockId` est `null` — un `timeBlockId` absent est un état valide et délibéré, pas une référence morte.
 - **Given** une Journée Type utilisée par des journées déjà écoulées **When** je la renomme **Then** le nouveau nom s'applique partout, passé compris — un renommage ne change que du texte, et une Journée Type ne porte rien d'autre que son nom.
-- **Given** une Plage Horaire portant une tâche déjà terminée **When** j'en modifie les horaires ou la catégorie **Then** la tâche terminée reste rattachée à la plage d'origine, avec ses horaires et sa catégorie d'époque — modifier une plage change la substance de la journée, pas une étiquette.
+- **Given** une Plage Horaire portant une tâche déjà terminée **When** j'en modifie les horaires ou la catégorie **Then** la tâche terminée conserve **en base** sa référence vers la plage d'origine, dont les horaires et la catégorie ne sont jamais réécrits — modifier une plage change la substance de la journée, pas une étiquette.
+- **Given** cette même tâche terminée **When** j'affiche la journée concernée **Then** elle apparaît dans la section « sans plage horaire », et non dans son créneau d'époque — restituer la structure historique **à l'écran** est explicitement hors périmètre de cette story. La préservation porte sur la donnée, pas encore sur l'affichage.
 
 > 📌 **Politique d'historique tranchée le 2026-08-12** (décision Sylvain), après que la revue adversariale a relevé que deux politiques opposées coexistaient pour ce qui ressemblait à la même classe d'édition, sans qu'aucun AC ne l'acte. La ligne de partage n'est pas arbitraire : **renommer, c'est changer une étiquette ; modifier une plage, c'est changer ce qui a été vécu.** Une Journée Type ne porte que son nom — sa substance, ce sont ses plages. Une Plage Horaire, elle, ne porte QUE des horaires et une catégorie : les muter réécrirait le contexte d'une tâche déjà terminée. D'où mutation en place pour l'une (`submitRenameTemplate`), archive+clone pour l'autre (`submitEditBlock`). Ferme l'item différé « Missing History Preservation Acceptance Criterion for DayTemplate Renames ».
 >
-> ⏳ **Corollaire non livré, différé :** l'historique préservé par l'archive+clone des plages n'est pas *affiché*. Les vues filtrent les plages archivées, donc une journée passée se rend avec la structure actuelle et ses tâches terminées tombent dans le seau « sans plage ». Consigné dans `deferred-work.md` avec la règle retenue si repris.
+> ⏳ **Corollaire hors périmètre, par décision.** L'historique préservé par l'archive+clone des plages n'est pas *affiché* : les vues filtrent les plages archivées, donc une journée passée se rend avec la structure actuelle et ses tâches terminées tombent dans le seau « sans plage ». Ce sujet a été découpé de `spec-6-1-corrections-findings-revue-4.md` le 2026-08-11 (spec à ~4 050 tokens contre 1 600 recommandés) et confirmé hors story le 2026-08-12, quand la formulation initiale de l'AC ci-dessus — qui promettait les horaires d'époque sans préciser « en base » — s'est révélée invérifiable contre l'app qui tourne. AC resserré sur ce qui est réellement livré. Règle retenue et pièges identifiés consignés dans `deferred-work.md`.
 
 ## 🧠 Developer Context
 
@@ -85,7 +86,7 @@ Rappelez-vous : **Aucune story ne doit être entamée avec ambiguïté.** Si vou
 
 ## 🏁 Story Status
 - Status: review
-- Notes: Tous les `[Review][Patch]` sont résolus (3 rounds de revue + 1 revue adversariale de leurs correctifs). 302 tests, oxlint clean. Reste à valider par une passe manuelle : la v12 est une migration de schéma, et `fake-indexeddb` n'est pas un substitut fidèle à un vrai chemin d'upgrade IndexedDB.
+- Notes: Tous les `[Review][Patch]` sont résolus (3 rounds de revue + 1 revue adversariale de leurs correctifs), tous les ACs sont satisfaits par le code livré. 302 tests, oxlint clean. Ne reste que la relecture humaine du diff (parcours dans `spec-6-1-corrections-findings-revue-4.md`). La vérification manuelle de la migration v12 n'est PAS un verrou de cette story : décision Sylvain du 2026-08-12, elle se fait en fin d'Epic 6 avant mise en production (action item dédié dans `sprint-status.yaml`).
 
 ## Dev Agent Record
 

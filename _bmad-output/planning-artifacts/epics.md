@@ -265,7 +265,7 @@ Rendre les Journées Types réellement exploitables dans la durée et supprimer 
 
 > **Citation de l'Issue #7 (source) :** « Ces tâches doivent pouvoir : **être planifiées dans les journées type** ; être cochées comme "réalisée" dans la journée, sans pour autant disparaître du dépôt et des journées suivantes. […] sinon l'utilisateur perd du temps et de l'énergie à les planifier tous les jours. »
 
-**Story 6.1 : Gestion complète des Journées Types et Plages Horaires** `[REVIEW]`
+**Story 6.1 : Gestion complète des Journées Types et Plages Horaires** `[DONE]`
 As a Utilisateur, I want pouvoir **modifier et supprimer** mes Journées Types et leurs Plages Horaires, So that mes modèles suivent l'évolution de mon mode de vie.
 
 **Acceptance Criteria :**
@@ -291,15 +291,43 @@ As a Utilisateur, I want marquer une tâche comme « Routine » et l'attacher à
 - Modifier un clone n'altère jamais la Routine source.
 - Le modèle de données évolue via une migration Dexie **additive** (AD-5) : `isRoutine` et `sourceRoutineId` sur `TASK`, plus une table d'association entre `TASK` (routine) et `TIME_BLOCK`.
 - **AD-2 préservé :** l'instanciation n'a lieu qu'au moment d'une action explicite de l'utilisateur (assignation d'un modèle à une date). Aucun `PlannedDay` ni clone n'est généré de façon autonome.
-- **Given** un clone de Routine non coché à la fin de sa plage horaire **Then** il disparaît silencieusement de la journée et **n'entre pas dans le Saut de Cycle** (Story 3.2 / AD-3). Aucune trace, aucun report, aucun décompte.
+- **Given** un clone de Routine non coché à la fin de sa plage horaire **Then** il reste visible dans l'historique du passé à son emplacement initial. Il ne disparaît pas.
 
 > 🔄 **Anciennement Story 6.3, redéfinie le 2026-07-28** (décision produit, après relecture de l'Issue #7 à la source). La rédaction précédente spécifiait un clonage par **drag & drop d'une routine vers un jour**, c'est-à-dire une replanification manuelle à chaque occurrence — exactement ce que l'Issue #7 demande d'éliminer (« sinon l'utilisateur perd du temps et de l'énergie à les planifier tous les jours »). Le PRD §3.3 était, lui, fidèle à l'issue : « planifiées **dans les journées types** ». L'invariant **AD-9** a été réécrit en conséquence.
 >
-> ✅ **Sort du clone non coché tranché le 2026-07-28 :** disparition silencieuse, **sans** saut de cycle. Le motif est autant technique que philosophique. Faire sauter le cycle à un clone de routine créerait un **doublon** : le clone reporté atterrirait sur une plage future où le modèle réinstanciera de toute façon une occurrence neuve. L'utilisateur verrait deux fois « vider le lave-vaisselle » le même jour — soit exactement l'accumulation que l'amnésie bienveillante existe pour empêcher. Une routine ratée n'est pas une dette : la prochaine occurrence arrive d'elle-même.
+> ✅ **Sort du clone non coché revu le 2026-08-12 :** Avec la fin de l'amnésie bienveillante (Epic 7), les tâches non cochées restent simplement dans le passé, témoignant de la réalité de l'accomplissement sans artifice technique.
+
+**Story 6.3 : Grille de 24h et Tâches journée entière** `[BACKLOG]`
+As a Utilisateur, I want que mes journées types et ma vue semaine affichent une trame complète de 24h, So that je puisse utiliser les espaces vides ou structurer librement le temps.
+**Acceptance Criteria :**
+- **Given** une journée type ou un jour planifié **When** il est affiché **Then** la grille montre les 24h de la journée (de 00h à minuit) et mappe les plages horaires existantes sur cette trame.
+- **Given** une tâche sans plage horaire (« Journée entière ») **When** elle est affichée dans la vue d'un jour **Then** elle apparaît visuellement au-dessus de la première plage horaire occupée.
+- **Given** un jour planifié (`PlannedDay`) **When** l'utilisateur clique sur un espace vide de 24h **Then** il peut créer une plage horaire spécifique à ce jour sans altérer le modèle (`DayTemplate`).
 
 ---
 
-### ~~Epic 7 : Catégorisation et Priorisation~~ — **SUPPRIMÉE le 2026-07-28**
+### Epic 7 : Réalignement du Domaine et Historique (Issues #10, #12) — `backlog`
+
+Cette nouvelle Epic 7 (créée le 2026-08-12) implémente le pivot produit demandé par le client : la fin de l'amnésie bienveillante au profit de l'historisation, et la séparation du concept de catégories (couleurs fixes) et d'activités (personnalisables).
+
+**Story 7.1 : Fin de l'Amnésie Bienveillante et Navigation passée** `[BACKLOG]`
+As a Utilisateur, I want pouvoir consulter l'historique de mes semaines passées et conserver la trace des tâches terminées ou manquées, So that je puisse avoir une vision réaliste de mon organisation et reprogrammer si besoin.
+**Acceptance Criteria :**
+- **Given** une tâche non terminée à la fin de la journée **When** le jour suivant commence **Then** la tâche reste sur son jour d'origine (suppression complète du mécanisme de saut de cycle / `cycleJump.js`).
+- **Given** la vue Semaine **When** j'utilise la navigation **Then** je peux reculer dans les semaines précédentes sans limitation.
+- **Given** une tâche terminée **When** je consulte sa journée dans le passé **Then** elle est visible avec son statut terminé (résout le bug des tâches terminées invisibles).
+
+**Story 7.2 : Catégories fixes et Activités personnalisées** `[BACKLOG]`
+As a Utilisateur, I want associer mes tâches à des activités précises, qui héritent elles-mêmes du code couleur d'une grande catégorie, So that je puisse équilibrer ma semaine visuellement tout en gardant des intitulés d'activité qui me parlent.
+**Acceptance Criteria :**
+- **Given** le système **Then** il existe 5 catégories fixes (Obligations, Santé, Travail, Repas, Détente) avec leurs couleurs associées, non modifiables.
+- **Given** la vue Configuration **When** je crée une activité (ex: Ménage) **Then** je dois obligatoirement l'associer à l'une des catégories fixes.
+- **Given** la création d'une tâche ou d'une plage horaire **When** je dois la qualifier **Then** le choix se fait parmi la liste des Activités (et non plus des Catégories). La couleur affichée est celle de la catégorie parente.
+- **Given** la mise à jour de l'application **Then** une migration de données (`db.version(13)`) transforme les anciennes catégories des utilisateurs en activités rattachées à une catégorie par défaut.
+
+---
+
+### ~~Epic 7 (Ancienne) : Catégorisation et Priorisation~~ — **SUPPRIMÉE le 2026-07-28**
 
 **Motif :** epic construite sur une exigence inexistante. L'Issue #6 n'est pas une demande de fonctionnalité — c'est une proposition de **processus de triage du backlog** adressée au Product Owner :
 

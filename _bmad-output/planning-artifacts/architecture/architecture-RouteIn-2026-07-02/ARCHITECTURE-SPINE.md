@@ -32,10 +32,10 @@ L'application est exécutée entièrement dans le navigateur du client sans aucu
 - **Prevents:** L'implémentation d'un moteur de récurrence infinie complexe ou imprévisible.
 - **Rule:** Le système ne génère jamais de `PlannedDay` (Journée réelle) dans le futur de façon autonome. La planification résulte exclusivement d'une action explicite (duplication de semaine) liant une Date à un `DayTemplate`.
 
-### AD-3 — Repli vers le Dépôt (Fallback)
-- **Binds:** Moteur d'amnésie bienveillante (Saut de cycle).
-- **Prevents:** La perte silencieuse de tâches ou le plantage du moteur lorsqu'une catégorie n'est plus planifiée dans le calendrier.
-- **Rule:** Lors du report automatique d'une tâche, si le système ne trouve aucun `TimeBlock` (Plage horaire) correspondant à la catégorie de la tâche dans les `PlannedDay` futurs existants, la tâche est immédiatement réassignée au statut "Dépôt" (Inbox) et détachée du calendrier.
+### AD-3 — Conservation de l'historique (Fin de l'amnésie bienveillante)
+- **Binds:** Logique d'affichage et de conservation des données temporelles.
+- **Prevents:** La perte de trace des tâches terminées ou non réalisées dans le passé, et la disparition invisible des tâches lors du retrait de leur affectation.
+- **Rule:** Le système ne repousse plus automatiquement les tâches non faites. L'amnésie bienveillante est supprimée au profit de la maîtrise de l'historique : les tâches planifiées, qu'elles soient réalisées ou non, restent sur leur journée d'affectation (`PlannedDay`). La vue Semaine permet la navigation dans le passé pour consulter cet historique et reprogrammer des tâches si l'utilisateur le souhaite.
 
 ### AD-4 — Tâches Minimalistes (Pas de gestion du temps intra-tâche)
 - **Binds:** Modèle de données de la Tâche (`TASK`).
@@ -102,7 +102,7 @@ erDiagram
         string title
         string status "inbox | planned | completed"
         string priority "must | should | could"
-        string categoryId FK "nullable"
+        string activityId FK "nullable"
         string plannedDayId FK "nullable"
         string checklist "JSON array"
         boolean isRoutine "définit si c'est un modèle de routine"
@@ -110,8 +110,13 @@ erDiagram
     }
     CATEGORY {
         string id PK
-        string name
+        string name "pré-paramétrées (Obligations, Santé...)"
         string color
+    }
+    ACTIVITY {
+        string id PK
+        string name
+        string categoryId FK
     }
     DAY_TEMPLATE {
         string id PK
@@ -120,7 +125,7 @@ erDiagram
     TIME_BLOCK {
         string id PK
         string dayTemplateId FK
-        string categoryId FK
+        string activityId FK "nullable"
         string startTime "HH:mm"
         string endTime "HH:mm"
     }
@@ -136,8 +141,9 @@ erDiagram
     }
 
     DAY_TEMPLATE ||--o{ TIME_BLOCK : contains
-    CATEGORY ||--o{ TIME_BLOCK : classifies
-    CATEGORY ||--o{ TASK : categorizes
+    CATEGORY ||--o{ ACTIVITY : groups
+    ACTIVITY ||--o{ TIME_BLOCK : classifies
+    ACTIVITY ||--o{ TASK : categorizes
     PLANNED_DAY }o--|| DAY_TEMPLATE : instantiates
     PLANNED_DAY ||--o{ TASK : hosts
     TIME_BLOCK ||--o{ TEMPLATE_ROUTINE : schedules

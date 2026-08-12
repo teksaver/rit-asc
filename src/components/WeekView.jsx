@@ -121,9 +121,12 @@ export function WeekView() {
   // Même règle que `pendingTaskIdsRef` plus haut : les gardes de concurrence
   // lisent le ref, jamais l'état. `isPlanBusy` vient de la fermeture de rendu et
   // reste à `false` tant que React n'a pas re-rendu, donc deux clics synchrones
-  // passeraient tous les deux — et `plannedDays.date` étant un index unique, la
-  // seconde écriture lèverait une ConstraintError. L'état ne sert plus qu'à
-  // l'affichage (`aria-disabled`, `aria-busy`).
+  // passeraient tous les deux, et la seconde écriture doublerait la journée.
+  // Ce verrou est d'autant plus indispensable que `plannedDays.date` n'a plus
+  // d'index unique depuis la v12 (incompatible avec le soft delete, cf. db.js) :
+  // c'est lui, avec la lecture transactionnelle d'`upsertPlannedDay`, qui tient
+  // l'unicité de date. L'état ne sert plus qu'à l'affichage (`aria-disabled`,
+  // `aria-busy`).
   const isPlanBusyRef = useRef(false)
   const pendingPlanActionRef = useRef(null)
   const isPlanBusy = isAssigning || isDuplicating || pendingPlanAction !== null
@@ -293,14 +296,27 @@ export function WeekView() {
 
   // L'`id` cible est résolu DANS la transaction, pas lu dans les snapshots
   // `useLiveQuery` du rendu : ceux-ci peuvent être périmés (second onglet, ou
-  // modale de confirmation restée ouverte un moment), et `plannedDays.date`
-  // étant unique, écrire un id périmé sur une date reprise entre-temps lèverait
-  // une ConstraintError. Lecture et écriture partageant la transaction, la date
-  // ne peut pas changer de main entre les deux.
+  // modale de confirmation restée ouverte un moment), donc écrire un id périmé
+  // ferait diverger la date de sa ligne. Lecture et écriture partageant la
+  // transaction, la date ne peut pas changer de main entre les deux.
+  //
+  // La lecture ne considère QUE les lignes actives, et c'est elle qui porte
+  // désormais l'unicité de date : `plannedDays.date` a perdu son index unique
+  // en v12 (cf. db.js), parce qu'un index Dexie couvre aussi les lignes
+  // archivées et interdisait donc de replanifier une date supprimée. Deux
+  // conséquences concrètes ici : une ligne archivée n'est jamais réutilisée
+  // comme cible (le `.put()` effacerait son `archived` et écraserait son
+  // `dayTemplateId` — exactement l'historique que le soft delete existe pour
+  // préserver), et une seconde ligne ACTIVE ne peut pas naître sur une date
+  // qui en a déjà une, puisque son id est réutilisé.
   const upsertPlannedDay = (date, dayTemplateId) =>
     db.transaction('rw', db.plannedDays, async () => {
-      const existing = await db.plannedDays.where('date').equals(date).first()
-      await db.plannedDays.put({ id: existing?.id ?? crypto.randomUUID(), date, dayTemplateId })
+      const existingActive = await db.plannedDays
+        .where('date')
+        .equals(date)
+        .and((plannedDay) => !plannedDay.archived)
+        .first()
+      await db.plannedDays.put({ id: existingActive?.id ?? crypto.randomUUID(), date, dayTemplateId })
     })
 
   const openPlanConfirm = (action, triggerElement) => {
@@ -392,16 +408,21 @@ export function WeekView() {
         // Les deux semaines sont relues ici, et non reprises des snapshots
         // `useLiveQuery` : même raison que dans `upsertPlannedDay`. On écrit en
         // direct plutôt que de repasser par `upsertPlannedDay`, qui relirait la
-        // base date par date là où deux lectures bornées suffisent.
+        // base date par date là où deux lectures bornées suffisent — d'où le
+        // même filtre `!archived` que lui sur les DEUX lectures.
         const currentRows = await db.plannedDays
           .where('date')
           .between(mondayISO, sundayISO, true, true)
+          .and((plannedDay) => !plannedDay.archived)
           .toArray()
         // `duplicateWeek` a déjà refusé de dupliquer une semaine vide, mais sur
         // la foi du snapshot de rendu. On revérifie l'invariant sur la base :
         // sans cela, une semaine source vidée entre-temps ne déclencherait que
-        // la branche `delete` ci-dessous — la "duplication" effacerait purement
-        // et simplement la semaine cible.
+        // la branche d'archivage ci-dessous — la "duplication" viderait purement
+        // et simplement la semaine cible. Une semaine dont TOUTES les journées
+        // ont été supprimées (donc archivées) compte bien comme vide : sans le
+        // filtre ci-dessus, elle passait pour pleine et recopiait en avant le
+        // `dayTemplateId` de lignes archivées, sous forme de lignes actives.
         if (currentRows.length === 0) {
           sourceWeekWasEmpty = true
           return
@@ -410,6 +431,7 @@ export function WeekView() {
         const nextRows = await db.plannedDays
           .where('date')
           .between(nextWeekMondayISO, nextWeekSundayISO, true, true)
+          .and((plannedDay) => !plannedDay.archived)
           .toArray()
         const currentRowsByDate = Object.fromEntries(currentRows.map((row) => [row.date, row]))
         const nextRowsByDate = Object.fromEntries(nextRows.map((row) => [row.date, row]))

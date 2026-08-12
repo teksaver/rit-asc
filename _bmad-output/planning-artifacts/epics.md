@@ -27,6 +27,9 @@ lastReconciled: 2026-08-07
 >
 > **Resynchronisé le 2026-08-11.** Le 4ᵉ et dernier finding de revue de la Story 6.1 est traité : Soft Delete (`archived: true`) sur `dayTemplates`/`timeBlocks`/`plannedDays`, préservant l'historique des tâches déjà terminées. `sprint-status.yaml` = `review` (les 4 correctifs sont désormais résolus, en attente de code-review). Corrige au passage, en le fermant, l'action item de longue date de la rétro Epic 3 sur les orphelins `plannedDayId` (re-signalé 3 fois depuis la Story 3.2).
 
+>
+> **Resynchronisé le 2026-08-12.** Story 6.1 `[IN-PROGRESS]` → `[REVIEW]` : la 3ᵉ revue est close (`spec-6-1-corrections-findings-revue-4.md`), puis ses correctifs ont eux-mêmes passé une revue adversariale à froid. Deux inversions notables. **(a) Le renommage d'une Journée Type redevient une mutation en place**, révertant l'archive+clone posé au round 2 : ce formulaire n'édite qu'un champ texte, et le clone ne préservait aucun nom historique tout en faisant bouger un id. La politique d'historique est désormais actée en AC sur la story — renommer change une étiquette et se propage partout ; modifier une plage change ce qui a été vécu et archive+clone. Ferme l'item différé « Missing History Preservation Acceptance Criterion for DayTemplate Renames ». **(b) Le soft delete de `plannedDays` est achevé** : `db.version(12)` retire l'index unique `&date`, qui couvrait aussi les lignes archivées et transformait donc « supprimer une journée » en « ne plus jamais pouvoir planifier cette date » — il faisait aussi échouer l'import d'une sauvegarde contenant les deux lignes. L'unicité entre lignes actives passe côté applicatif. Un sujet a été découpé et différé : l'historique préservé par l'archive+clone des plages n'est pas *affiché* (les vues filtrent les plages archivées), donc une journée passée se rend avec la structure actuelle. 302 tests, oxlint clean.
+
 ## Requirements Inventory
 
 Les exigences proviennent du **PRD** (`prd.md`, sections 3.x fonctionnelles et 4.x non-fonctionnelles) et des **4 Issues d'amélioration** soumises par l'utilisateur test après le test terrain de la V1 :
@@ -262,7 +265,7 @@ Rendre les Journées Types réellement exploitables dans la durée et supprimer 
 
 > **Citation de l'Issue #7 (source) :** « Ces tâches doivent pouvoir : **être planifiées dans les journées type** ; être cochées comme "réalisée" dans la journée, sans pour autant disparaître du dépôt et des journées suivantes. […] sinon l'utilisateur perd du temps et de l'énergie à les planifier tous les jours. »
 
-**Story 6.1 : Gestion complète des Journées Types et Plages Horaires** `[IN-PROGRESS]`
+**Story 6.1 : Gestion complète des Journées Types et Plages Horaires** `[REVIEW]`
 As a Utilisateur, I want pouvoir **modifier et supprimer** mes Journées Types et leurs Plages Horaires, So that mes modèles suivent l'évolution de mon mode de vie.
 
 **Acceptance Criteria :**

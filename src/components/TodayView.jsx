@@ -43,13 +43,19 @@ export function TodayView() {
   // archivage, pas suppression physique) doit se comporter exactement comme
   // avant le soft delete, quand la ligne était supprimée — traité comme
   // "aucune journée planifiée aujourd'hui", pas comme une journée valide.
+  // Le filtre porte sur la COLLECTION, avant `.first()`, et pas sur son
+  // résultat : depuis que `&date` est tombé en v12 (cf. db.js), une date
+  // supprimée puis replanifiée porte deux lignes — une archivée et une
+  // active — et un `.first()` non filtré peut rendre l'archivée, ce qui
+  // masquerait la journée réellement planifiée du jour.
   const plannedDay = useLiveQuery(
     () =>
       db.plannedDays
         .where('date')
         .equals(todayISO)
+        .and((day) => !day.archived)
         .first()
-        .then((result) => (result && !result.archived ? result : null)),
+        .then((result) => result ?? null),
     [todayISO],
   )
   const dayTemplate = useLiveQuery(

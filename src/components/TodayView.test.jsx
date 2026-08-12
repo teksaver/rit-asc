@@ -598,6 +598,38 @@ describe('TodayView', () => {
       ).toBeInTheDocument()
     })
 
+    it('affiche la journée ACTIVE quand une ligne archivée existe aussi pour aujourd’hui', async () => {
+      // Depuis que `&date` est tombé en v12 (cf. db.js), une date supprimée puis
+      // replanifiée porte DEUX lignes. Le `.first()` non filtré rendait la
+      // première du curseur d'index — ici l'archivée, dont l'id trie avant celui
+      // de l'active — et masquait la journée réellement planifiée du jour.
+      const archivedTemplateId = crypto.randomUUID()
+      const activeTemplateId = crypto.randomUUID()
+      await db.dayTemplates.bulkAdd([
+        { id: archivedTemplateId, name: 'Ancien modèle', archived: true },
+        { id: activeTemplateId, name: 'Télétravail' },
+      ])
+      await db.timeBlocks.add({
+        id: crypto.randomUUID(),
+        dayTemplateId: activeTemplateId,
+        categoryId: null,
+        startTime: '10:00',
+        endTime: '11:00',
+      })
+      await db.plannedDays.bulkAdd([
+        { id: 'a-archivee', date: '2026-07-06', dayTemplateId: archivedTemplateId, archived: true },
+        { id: 'b-active', date: '2026-07-06', dayTemplateId: activeTemplateId },
+      ])
+
+      render(<TodayView />)
+
+      expect(await screen.findByText('Télétravail')).toBeInTheDocument()
+      expect(screen.getByText(/10:00.*11:00/)).toBeInTheDocument()
+      expect(
+        screen.queryByText("Aucune journée n'est planifiée pour aujourd'hui. Prenez un instant pour organiser la vôtre."),
+      ).not.toBeInTheDocument()
+    })
+
     it('n’affiche pas une plage horaire archivée dans le programme du jour', async () => {
       const dayTemplateId = crypto.randomUUID()
       await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })

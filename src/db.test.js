@@ -167,15 +167,28 @@ describe('db', () => {
     expect(plannedDay.id).toMatch(UUID_V4_REGEX)
   })
 
-  it('rejects a second plannedDay for a date that is already planned', async () => {
+  // plannedDays.date lost its unique index in v12 (Story 6.1 soft delete): a
+  // Dexie unique index covers archived rows too, so it turned "delete a planned
+  // day" into "never plan that date again", and made a backup holding both rows
+  // impossible to import. Uniqueness between ACTIVE rows moved to the
+  // application, inside upsertPlannedDay's transaction (WeekView.jsx); this test
+  // pins the schema half of that contract.
+  it('accepts an archived and an active plannedDay on the same date', async () => {
     await db.plannedDays.clear()
 
     const dayTemplateId = crypto.randomUUID()
     await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
-    await db.plannedDays.add({ id: crypto.randomUUID(), date: '2026-07-06', dayTemplateId })
+    const archivedId = crypto.randomUUID()
+    await db.plannedDays.add({ id: archivedId, date: '2026-07-06', dayTemplateId, archived: true })
 
+    const activeId = crypto.randomUUID()
     await expect(
-      db.plannedDays.add({ id: crypto.randomUUID(), date: '2026-07-06', dayTemplateId }),
-    ).rejects.toThrow()
+      db.plannedDays.add({ id: activeId, date: '2026-07-06', dayTemplateId }),
+    ).resolves.toBe(activeId)
+
+    const rows = await db.plannedDays.where('date').equals('2026-07-06').toArray()
+    expect(rows).toHaveLength(2)
+    // The archived row is untouched: same id, still archived.
+    expect(await db.plannedDays.get(archivedId)).toMatchObject({ archived: true, dayTemplateId })
   })
 })

@@ -50,6 +50,13 @@ class DuplicateTemplateNameError extends Error {
   }
 }
 
+// Levée quand la ligne visée par une édition a disparu (ou a été archivée)
+// entre le rendu et l'écriture : restauration de sauvegarde, `resetDatabase()`,
+// ou suppression depuis un second onglet. Distinguée d'une erreur Dexie
+// générique pour dire ce qui s'est réellement passé sans loguer un faux
+// positif en `console.error` — le cas est légitime, pas défectueux.
+class MissingRowError extends Error {}
+
 // Generous cap for a local personal task DB backup — guards against picking the wrong file.
 export const BACKUP_FILE_MAX_SIZE_BYTES = 50 * 1024 * 1024
 // Keeps the success message on screen for a moment before window.location.reload() wipes it.
@@ -71,14 +78,6 @@ function backupFileName(date = new Date()) {
 export function ConfigurationView() {
   const [newDayTemplateName, setNewDayTemplateName] = useState('')
   const [selectedDayTemplateId, setSelectedDayTemplateId] = useState(null)
-  // Miroir synchrone de `selectedDayTemplateId`, lu par `submitRenameTemplate`
-  // APRÈS son `await` sur la transaction d'archivage+clone. Une closure async
-  // garde la valeur de l'état au moment du RENDU qui l'a créée, pas ses mises
-  // à jour ultérieures — si l'utilisateur change de modèle sélectionné pendant
-  // qu'un renommage est en vol, lire l'état capturé re-sélectionnerait
-  // silencieusement, à la fin de l'écriture, un modèle que l'utilisateur a
-  // quitté entre-temps (bug reproduit en revue adversarielle du 1er essai).
-  const selectedDayTemplateIdRef = useRef(null)
   const [newBlockStart, setNewBlockStart] = useState('')
   const [newBlockEnd, setNewBlockEnd] = useState('')
   const [newBlockCategoryId, setNewBlockCategoryId] = useState('')
@@ -162,24 +161,23 @@ export function ConfigurationView() {
   const editBlockTriggerRefs = useRef(new Map())
   const previousEditingBlockIdRef = useRef(null)
   const editBlockStartInputRef = useRef(null)
-  // `editingTemplateId`/`editingBlockId` passent aussi de non-null à non-null
-  // quand le mécanisme de "suivi du clone" (cf. `submitRenameTemplate`) bascule
-  // l'id d'un formulaire encore ouvert vers son nouveau clone — cette
-  // transition ne doit PAS redéplacer le focus (l'utilisateur est peut-être
-  // déjà en train de taper dans un AUTRE champ du même formulaire, ou d'avoir
-  // cliqué ailleurs) : seul un VRAI clic sur "Modifier" doit le faire. Positionné
-  // à `true` uniquement par `startRenameTemplate`/`startEditBlock`, consommé
-  // (remis à `false`) par l'effet correspondant.
-  const shouldFocusTemplateFormRef = useRef(false)
+  // `editingBlockId` passe aussi de non-null à non-null quand le mécanisme de
+  // "suivi du clone" (cf. `submitEditBlock`) bascule l'id d'un formulaire
+  // encore ouvert vers son nouveau clone — cette transition ne doit PAS
+  // redéplacer le focus (l'utilisateur est peut-être déjà en train de taper
+  // dans un AUTRE champ du même formulaire, ou d'avoir cliqué ailleurs) : seul
+  // un VRAI clic sur "Modifier" doit le faire. Positionné à `true` uniquement
+  // par `startEditBlock`, consommé (remis à `false`) par l'effet correspondant.
+  // Sans équivalent côté modèle : un renommage mute la ligne en place, son id
+  // ne bascule jamais.
   const shouldFocusBlockFormRef = useRef(false)
-  // Portent sur le `<form>` d'édition lui-même (pas un champ précis) : au
-  // moment où une sauvegarde tardive fait suivre l'id vers le clone (cf.
-  // `submitRenameTemplate`/`submitEditBlock`), on vérifie si l'utilisateur
-  // est ENCORE engagé dans ce formulaire (`.contains(document.activeElement)`,
-  // avant que le remount ne détache tout) pour décider s'il faut refocaliser
-  // le nouveau champ ou, au contraire, ne pas lui arracher un focus qu'il a
-  // déjà volontairement déplacé ailleurs (ex. "Annuler").
-  const renameTemplateFormRef = useRef(null)
+  // Porte sur le `<form>` d'édition lui-même (pas un champ précis) : au moment
+  // où une sauvegarde tardive fait suivre l'id vers le clone (cf.
+  // `submitEditBlock`), on vérifie si l'utilisateur est ENCORE engagé dans ce
+  // formulaire (`.contains(document.activeElement)`, avant que le remount ne
+  // détache tout) pour décider s'il faut refocaliser le nouveau champ ou, au
+  // contraire, ne pas lui arracher un focus qu'il a déjà volontairement déplacé
+  // ailleurs (ex. "Annuler").
   const editBlockFormRef = useRef(null)
 
   // Same fix as ProgressiveInput/TaskEnrichment: now that these fields are
@@ -199,10 +197,6 @@ export function ConfigurationView() {
       blockStartInputRef.current?.focus()
     }
   }, [isSubmittingBlock])
-
-  useEffect(() => {
-    selectedDayTemplateIdRef.current = selectedDayTemplateId
-  }, [selectedDayTemplateId])
 
   useEffect(() => {
     if (pendingDelete === null && deleteTriggerRef.current) {
@@ -226,20 +220,22 @@ export function ConfigurationView() {
   // à la fermeture (Annuler ou soumission), il revient sur le bouton
   // "Modifier" de CET id — retrouvé dans la Map, puisque le nœud capturé à
   // l'ouverture serait déjà démonté (cf. le commentaire sur
-  // `templateEditTriggerRefs` plus haut). Si ce bouton n'existe plus (la ligne
-  // a été archivée+clonée sous un autre id par une soumission réussie), repli
-  // sur le titre de section, comme pour la suppression.
+  // `templateEditTriggerRefs` plus haut). Le renommage étant une mutation EN
+  // PLACE, l'id survit à une soumission réussie : ce bouton est toujours là,
+  // remonté avec le nouveau nom, et la Map le retrouve. Le repli sur le titre
+  // de section est conservé par PARITÉ avec les deux effets voisins
+  // (suppression, édition de plage) et par prudence face à un refactor futur,
+  // mais aucun chemin ne l'atteint aujourd'hui : si la ligne disparaît pendant
+  // l'édition, son <li> est démonté avec le formulaire qu'il porte, donc plus
+  // aucun bouton ne peut déclencher la fermeture qui exécuterait ce repli.
+  // Volontairement non testé plutôt que testé par une mise en scène impossible.
   useEffect(() => {
     const previousId = previousEditingTemplateIdRef.current
     if (editingTemplateId === null && previousId !== null) {
       const target = templateEditTriggerRefs.current.get(previousId) ?? templatesHeadingRef.current
       target?.focus()
-    } else if (editingTemplateId !== null && shouldFocusTemplateFormRef.current) {
-      // Cf. le commentaire sur `shouldFocusTemplateFormRef` plus haut : ne
-      // déplace le focus que si CETTE transition vient d'un vrai clic sur
-      // "Modifier", jamais d'un suivi de clone silencieux.
+    } else if (editingTemplateId !== null) {
       renameTemplateInputRef.current?.focus()
-      shouldFocusTemplateFormRef.current = false
     }
     previousEditingTemplateIdRef.current = editingTemplateId
   }, [editingTemplateId])
@@ -413,7 +409,6 @@ export function ConfigurationView() {
   const startRenameTemplate = (template) => {
     editingTemplateIdRef.current = template.id
     editingTemplateGenerationRef.current += 1
-    shouldFocusTemplateFormRef.current = true
     setEditingTemplateId(template.id)
     setEditingTemplateName(template.name)
     setTemplateErrorMsg('')
@@ -436,8 +431,8 @@ export function ConfigurationView() {
     }
     const currentTemplate = dayTemplates.find((template) => template.id === templateId)
     if (currentTemplate && currentTemplate.name === name) {
-      // Nom inchangé : rien à écrire, donc rien à archiver ni à cloner — un
-      // aller-retour dans la transaction ci-dessous produirait un clone pour
+      // Nom inchangé : rien à écrire, donc pas la peine d'ouvrir une
+      // transaction ni de réveiller les `useLiveQuery` de toutes les vues pour
       // un renommage qui n'en est pas un. On referme simplement le formulaire
       // s'il porte toujours sur cet id, comme une sauvegarde réussie.
       if (editingTemplateIdRef.current === templateId) {
@@ -448,8 +443,8 @@ export function ConfigurationView() {
       return
     }
     // Vérification applicative rapide, pas l'index Dexie (retiré en v11, cf.
-    // db.js) : celui-ci couvrait aussi les lignes archivées, ce qui rendait un
-    // ancien nom (libéré par un renommage précédent) indisponible à jamais.
+    // db.js) : celui-ci couvrait aussi les lignes archivées, ce qui rendait le
+    // nom d'un modèle SUPPRIMÉ (donc archivé) indisponible à jamais.
     // Seules les AUTRES lignes ACTIVES comptent — la ligne qu'on renomme
     // elle-même est exclue, sinon un renommage vers son propre nom actuel
     // serait rejeté (cas déjà tranché par le court-circuit ci-dessus, mais
@@ -471,78 +466,55 @@ export function ConfigurationView() {
     setPendingTemplateActionIds(new Set(pendingTemplateActionIdsRef.current))
     setTemplateErrorMsg('')
     try {
-      const newId = crypto.randomUUID()
-      // Archive+clone, jamais de mutation en place : TodayView/WeekView
-      // résolvent le nom d'un modèle EN DIRECT via `dayTemplateId`, donc muter
-      // la ligne existante réécrirait rétroactivement l'affichage des
-      // journées déjà écoulées et l'historique des tâches déjà `completed`
-      // qui la référencent. La nouvelle ligne récupère les plages et journées
-      // planifiées encore ACTIVES (`!archived`) ; l'ancienne reste résoluble
-      // telle quelle, avec son nom d'origine, pour tout ce qui la référence déjà.
-      await db.transaction('rw', db.dayTemplates, db.timeBlocks, db.plannedDays, async () => {
+      // Mutation EN PLACE, pas d'archive+clone : ce formulaire n'édite qu'un
+      // champ texte, et le nom est la seule chose qu'une Journée Type porte —
+      // rien à préserver d'un état antérieur (les horaires et catégories, eux,
+      // vivent sur les plages, dont l'édition archive+clone bien, cf.
+      // `submitEditBlock`). Un clone obligerait au contraire à repointer plages
+      // et journées planifiées vers un nouvel id, jours passés compris : le nom
+      // historique ne serait donc préservé nulle part, au prix d'un id mouvant
+      // à rattraper partout (essai précédent, réverté).
+      await db.transaction('rw', db.dayTemplates, async () => {
         // Re-vérification atomique (cf. `createDayTemplate`) : Dexie sérialise
         // les transactions `rw` qui se recoupent, donc rien ne peut plus
-        // s'intercaler entre cette lecture et l'`add()` qui suit.
+        // s'intercaler entre cette lecture et l'`update()` qui suit.
+        // La ligne visée doit encore exister ET être active. Sans ce garde,
+        // `update()` renverrait 0 sans rien écrire si elle a disparu, et le
+        // formulaire se refermerait comme sur un succès — renommage perdu en
+        // silence. Pire pour une ligne ARCHIVÉE : la renommer réécrirait le nom
+        // historique d'un modèle supprimé, sous lequel les journées déjà
+        // écoulées s'affichent encore. C'est précisément ce que le soft delete
+        // existe pour préserver.
+        const liveTemplate = await db.dayTemplates.get(templateId)
+        if (!liveTemplate || liveTemplate.archived) {
+          throw new MissingRowError("Cette journée type n'existe plus.")
+        }
         const hasActiveDuplicate = await db.dayTemplates
           .where('name')
           .equals(name)
           .and((template) => !template.archived && template.id !== templateId)
           .count()
         if (hasActiveDuplicate > 0) throw new DuplicateTemplateNameError()
-        await db.dayTemplates.add({ id: newId, name })
-        await db.dayTemplates.update(templateId, { archived: true })
-        await db.timeBlocks
-          .where('dayTemplateId')
-          .equals(templateId)
-          .and((block) => !block.archived)
-          .modify({ dayTemplateId: newId })
-        await db.plannedDays
-          .where('dayTemplateId')
-          .equals(templateId)
-          .and((day) => !day.archived)
-          .modify({ dayTemplateId: newId })
+        await db.dayTemplates.update(templateId, { name })
       })
-      // Lue via la ref miroir, pas l'état `selectedDayTemplateId` capturé par
-      // la fermeture de cette fonction async (cf. le commentaire sur
-      // `selectedDayTemplateIdRef` plus haut) : sans ça, changer de modèle
-      // sélectionné pendant que ce renommage est en vol serait silencieusement
-      // annulé à la fin de l'écriture.
-      if (isMountedRef.current && selectedDayTemplateIdRef.current === templateId) {
-        setSelectedDayTemplateId(newId)
-      }
       if (isMountedRef.current) {
         if (editingTemplateIdRef.current === templateId && editingTemplateGenerationRef.current === generation) {
           // Cas nominal : personne n'a retapé depuis l'envoi, on referme.
           editingTemplateIdRef.current = null
           setEditingTemplateId(null)
           setEditingTemplateName('')
-        } else if (editingTemplateIdRef.current === templateId) {
-          // Le garde de génération empêche la fermeture automatique (une
-          // frappe a eu lieu depuis l'envoi) — mais la ligne que ce formulaire
-          // affiche vient d'être archivée : au prochain rendu, `dayTemplates`
-          // (filtré `!archived`) ne la contient plus, son <li> est démonté, et
-          // le formulaire disparaît AVEC lui. C'est pire que le bug que ce
-          // garde visait à éviter : ne rien faire ici laisserait le state
-          // pointer vers un id qui n'a plus de ligne à éditer. En faisant
-          // suivre `editingTemplateId` vers le clone, React démonte l'ancien
-          // <li> et remonte le nouveau sous le MÊME id : `isEditingTemplate`
-          // reste vrai, donc le formulaire reste affiché (son contenu tapé vit
-          // dans l'état React, pas dans le nœud DOM démonté), et un envoi
-          // suivant ciblera la ligne active au lieu d'un id déjà archivé sans
-          // plus rien à repointer (ce qui produisait un clone orphelin dans le
-          // 1er essai). Ne redéplace le focus dans le champ QUE si
-          // l'utilisateur est encore engagé dans CE formulaire à cet instant
-          // précis (trouvé en revue adversariale : sans cette vérification, un
-          // utilisateur ayant depuis déplacé son focus ailleurs — ex. sur
-          // "Annuler" — se le voyait arraché de force vers le champ).
-          shouldFocusTemplateFormRef.current = isFocusedOnFormField(renameTemplateFormRef.current)
-          editingTemplateIdRef.current = newId
-          setEditingTemplateId(newId)
         }
+        // Sinon (frappe depuis l'envoi, ou formulaire déjà rouvert sur un autre
+        // modèle) : rien à faire. La ligne renommée reste ACTIVE sous le même
+        // id, donc son <li> — et le formulaire qu'il porte — reste monté avec
+        // la saisie la plus récente. C'est tout le mécanisme de "suivi du
+        // clone" de l'essai précédent qui disparaît avec le clone.
       }
     } catch (err) {
       if (err instanceof DuplicateTemplateNameError) {
         if (isMountedRef.current) setTemplateErrorMsg('Une journée type porte déjà ce nom.')
+      } else if (err instanceof MissingRowError) {
+        if (isMountedRef.current) setTemplateErrorMsg(err.message)
       } else {
         console.error(err)
         if (isMountedRef.current) setTemplateErrorMsg('Impossible de renommer ce modèle de journée.')
@@ -653,17 +625,17 @@ export function ConfigurationView() {
       // aucune vérification de doublon n'est nécessaire ici, seul le
       // chevauchement (déjà vérifié ci-dessus) importe.
       await db.transaction('rw', db.timeBlocks, db.tasks, async () => {
-        // Ni `selectedDayTemplateId` (état) ni `currentBlock.dayTemplateId`
-        // (calculé plus haut, AVANT cette transaction) ne conviennent ici :
-        // les deux sont figés à l'instant de l'appel de cette fonction, donc
-        // tout aussi périmés l'un que l'autre si le modèle PARENT de cette
-        // plage est renommé pendant que cette édition est elle-même en vol —
-        // le renommage repointe alors les plages actives vers son nouvel id
-        // DANS SA PROPRE transaction, avant que celle-ci ne s'exécute (Dexie
-        // sérialise les transactions `rw` qui se recoupent sur `timeBlocks`).
-        // Relire la ligne courante ICI, à l'intérieur de la transaction,
-        // garantit de voir cette éventuelle bascule.
+        // Relecture DEPUIS L'INTÉRIEUR de la transaction. Plus aucune écriture
+        // ne repointe `timeBlocks.dayTemplateId` depuis que le renommage mute
+        // la ligne en place (cf. `submitRenameTemplate`), donc cette valeur ne
+        // peut plus diverger d'un instantané de rendu : ce n'est pas pour elle
+        // qu'on relit. C'est pour confirmer que la ligne EXISTE toujours —
+        // `timeBlocks` peut avoir été vidée entre-temps par une restauration de
+        // sauvegarde ou un `resetDatabase()`. Sans ce garde, le `get` rendrait
+        // `undefined` et le déréférencement ci-dessous lèverait un TypeError
+        // maquillé en « Impossible de modifier cette plage horaire. ».
         const liveBlock = await db.timeBlocks.get(blockId)
+        if (!liveBlock) throw new MissingRowError("Cette plage horaire n'existe plus.")
         await db.timeBlocks.add({
           id: newBlockId,
           dayTemplateId: liveBlock.dayTemplateId,
@@ -703,8 +675,12 @@ export function ConfigurationView() {
         }
       }
     } catch (err) {
-      console.error(err)
-      if (isMountedRef.current) setBlockErrorMsg('Impossible de modifier cette plage horaire.')
+      if (err instanceof MissingRowError) {
+        if (isMountedRef.current) setBlockErrorMsg(err.message)
+      } else {
+        console.error(err)
+        if (isMountedRef.current) setBlockErrorMsg('Impossible de modifier cette plage horaire.')
+      }
     } finally {
       pendingBlockActionIdsRef.current.delete(blockId)
       if (isMountedRef.current) setPendingBlockActionIds(new Set(pendingBlockActionIdsRef.current))
@@ -917,7 +893,6 @@ export function ConfigurationView() {
               <li key={template.id} className="configuration-view__template-item">
                 {isEditingTemplate ? (
                   <form
-                    ref={renameTemplateFormRef}
                     className="configuration-view__rename-form"
                     aria-label={`Renommer ${template.name}`}
                     aria-busy={isTemplatePending ? 'true' : undefined}

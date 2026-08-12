@@ -614,9 +614,22 @@ describe('ConfigurationView', () => {
       return document.querySelector('dialog[aria-label="Confirmation de suppression"]')
     }
 
-    it('renomme une journée type existante (archive+clone, jamais de mutation en place)', async () => {
+    it('renomme une journée type en place : même ligne, même id, aucun clone', async () => {
       const dayTemplateId = crypto.randomUUID()
       await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+      const categoryId = crypto.randomUUID()
+      await db.categories.add({ id: categoryId, name: 'Travail', color: '#BFDBFE' })
+      const blockId = crypto.randomUUID()
+      await db.timeBlocks.add({ id: blockId, dayTemplateId, categoryId, startTime: '09:00', endTime: '10:00' })
+      // Une journée passée ET une journée future référencent ce modèle : le
+      // renommage ne doit repointer ni l'une ni l'autre.
+      const pastPlannedDayId = crypto.randomUUID()
+      const futurePlannedDayId = crypto.randomUUID()
+      await db.plannedDays.bulkAdd([
+        { id: pastPlannedDayId, date: '2026-08-01', dayTemplateId },
+        { id: futurePlannedDayId, date: '2026-08-20', dayTemplateId },
+      ])
+      const addSpy = vi.spyOn(db.dayTemplates, 'add')
 
       render(<ConfigurationView />)
       await screen.findByRole('button', { name: 'Télétravail' })
@@ -626,19 +639,24 @@ describe('ConfigurationView', () => {
       fireEvent.change(input, { target: { value: 'Bureau' } })
       fireEvent.submit(input.closest('form'))
 
-      // La ligne d'origine n'est jamais mutée : elle est archivée avec son
-      // nom d'origine intact (TodayView/WeekView résolvent le nom EN DIRECT
-      // via `dayTemplateId` — muter réécrirait l'affichage des journées déjà
-      // écoulées qui la référencent encore).
+      // Le formulaire n'édite qu'un champ texte : le renommage mute la ligne
+      // existante, sans archiver ni cloner quoi que ce soit.
       await waitFor(async () => {
-        const original = await db.dayTemplates.get(dayTemplateId)
-        expect(original).toMatchObject({ archived: true, name: 'Télétravail' })
+        const template = await db.dayTemplates.get(dayTemplateId)
+        expect(template).toMatchObject({ id: dayTemplateId, name: 'Bureau' })
       })
       const allTemplates = await db.dayTemplates.toArray()
-      expect(allTemplates).toHaveLength(2)
-      const renamed = allTemplates.find((template) => template.id !== dayTemplateId)
-      expect(renamed).toMatchObject({ name: 'Bureau' })
-      expect(renamed.archived).toBeFalsy()
+      expect(allTemplates).toHaveLength(1)
+      expect(allTemplates[0].archived).toBeFalsy()
+      expect(addSpy).not.toHaveBeenCalled()
+
+      // Aucun repointage : plages et journées planifiées (passée comprise)
+      // référencent toujours le même id, qui porte désormais le nouveau nom.
+      // Toutes les vues résolvant le nom EN DIRECT via `dayTemplateId`, le
+      // passé comme le futur affichent donc « Bureau ».
+      expect(await db.timeBlocks.get(blockId)).toMatchObject({ dayTemplateId })
+      expect(await db.plannedDays.get(pastPlannedDayId)).toMatchObject({ dayTemplateId })
+      expect(await db.plannedDays.get(futurePlannedDayId)).toMatchObject({ dayTemplateId })
 
       expect(await screen.findByRole('button', { name: 'Bureau' })).toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Télétravail' })).not.toBeInTheDocument()
@@ -648,7 +666,9 @@ describe('ConfigurationView', () => {
     it('un renommage vers un nom inchangé n’écrit rien et referme le formulaire (no-op)', async () => {
       const dayTemplateId = crypto.randomUUID()
       await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
-      const addSpy = vi.spyOn(db.dayTemplates, 'add')
+      // Le renommage écrit via `update` (mutation en place) : c'est donc lui,
+      // et non `add`, qui prouve l'absence totale d'écriture sur ce chemin.
+      const updateSpy = vi.spyOn(db.dayTemplates, 'update')
 
       render(<ConfigurationView />)
       await screen.findByRole('button', { name: 'Télétravail' })
@@ -659,15 +679,14 @@ describe('ConfigurationView', () => {
       await waitFor(() =>
         expect(screen.queryByLabelText('Nouveau nom de la journée type')).not.toBeInTheDocument(),
       )
-      // Rien à archiver ni à cloner : aucune nouvelle ligne n'est créée.
-      expect(addSpy).not.toHaveBeenCalled()
+      expect(updateSpy).not.toHaveBeenCalled()
       const allTemplates = await db.dayTemplates.toArray()
       expect(allTemplates).toHaveLength(1)
       expect(allTemplates[0]).toMatchObject({ id: dayTemplateId, name: 'Télétravail' })
       expect(allTemplates[0].archived).toBeFalsy()
     })
 
-    it('autorise un renommage vers un nom laissé libre par un renommage précédent (ligne archivée)', async () => {
+    it('autorise un renommage vers le nom d’un modèle SUPPRIMÉ (ligne archivée)', async () => {
       const teletravailId = crypto.randomUUID()
       const bureauId = crypto.randomUUID()
       await db.dayTemplates.bulkAdd([
@@ -678,15 +697,18 @@ describe('ConfigurationView', () => {
       render(<ConfigurationView />)
       await screen.findByRole('button', { name: 'Télétravail' })
 
-      // "Télétravail" est renommé, son nom se libère (la ligne est archivée,
-      // pas supprimée — l'index Dexie unique qui l'aurait bloqué a été retiré
-      // en v11, cf. db.js).
-      fireEvent.click(screen.getByRole('button', { name: 'Modifier Télétravail' }))
-      fireEvent.change(screen.getByLabelText('Nouveau nom de la journée type'), { target: { value: 'Autre nom' } })
-      fireEvent.submit(screen.getByLabelText('Nouveau nom de la journée type').closest('form'))
+      // Seule une SUPPRESSION peut désormais libérer un nom : le renommage
+      // mute la ligne en place et ne laisse rien derrière lui. La ligne
+      // supprimée, elle, reste en base (archivée) avec son nom d'origine —
+      // c'est exactement ce que l'index `&name`, retiré en v11, rendait
+      // définitivement bloquant (cf. db.js).
+      fireEvent.click(screen.getByRole('button', { name: 'Supprimer Télétravail' }))
+      const dialog = deleteConfirmDialog()
+      await waitFor(() => expect(dialog.open).toBe(true))
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Supprimer' }))
       await waitFor(async () => {
-        const original = await db.dayTemplates.get(teletravailId)
-        expect(original).toMatchObject({ archived: true })
+        const archived = await db.dayTemplates.get(teletravailId)
+        expect(archived).toMatchObject({ archived: true, name: 'Télétravail' })
       })
 
       // "Bureau" peut maintenant reprendre le nom "Télétravail".
@@ -695,13 +717,14 @@ describe('ConfigurationView', () => {
       fireEvent.submit(screen.getByLabelText('Nouveau nom de la journée type').closest('form'))
 
       await waitFor(async () => {
-        const activeNames = (await db.dayTemplates.toArray())
-          .filter((template) => !template.archived)
-          .map((template) => template.name)
-          .sort()
-        expect(activeNames).toEqual(['Autre nom', 'Télétravail'])
+        const renamed = await db.dayTemplates.get(bureauId)
+        expect(renamed).toMatchObject({ name: 'Télétravail' })
       })
       expect(screen.queryByText('Une journée type porte déjà ce nom.')).not.toBeInTheDocument()
+      // Deux lignes portent "Télétravail", une seule est active.
+      const allTemplates = await db.dayTemplates.toArray()
+      expect(allTemplates.filter((template) => template.name === 'Télétravail')).toHaveLength(2)
+      expect(allTemplates.filter((template) => !template.archived)).toHaveLength(1)
     })
 
     it('empêche deux soumissions quasi simultanées (renommage + création) de faire coexister deux modèles actifs de même nom', async () => {
@@ -712,8 +735,11 @@ describe('ConfigurationView', () => {
       // `dayTemplates` pour l'une au vu de l'écriture de l'autre. Sans la
       // re-vérification dans la transaction, les deux passeraient leur
       // vérification pré-transaction (aucune ne voit encore "Cible" comme nom
-      // actif) et les deux écriraient — c'est exactement le regression que
+      // actif) et les deux écriraient — c'est exactement la régression que
       // l'index Dexie unique retiré en v11 empêchait structurellement.
+      // Le renommage mutant désormais sa ligne en place, la transaction qui
+      // perd la course est indifféremment l'une ou l'autre : ce qui est
+      // vérifié ici, c'est qu'il ne reste jamais DEUX lignes actives "Cible".
       const templateAId = crypto.randomUUID()
       await db.dayTemplates.add({ id: templateAId, name: 'Modèle A' })
 
@@ -744,7 +770,8 @@ describe('ConfigurationView', () => {
         { id: templateAId, name: 'Modèle A' },
         { id: templateBId, name: 'Modèle B' },
       ])
-      const addSpy = vi.spyOn(db.dayTemplates, 'add')
+      // `update`, pas `add` : le renommage est une mutation en place.
+      const updateSpy = vi.spyOn(db.dayTemplates, 'update')
 
       render(<ConfigurationView />)
       await screen.findByRole('button', { name: 'Modèle A' })
@@ -754,7 +781,7 @@ describe('ConfigurationView', () => {
       fireEvent.submit(screen.getByLabelText('Nouveau nom de la journée type').closest('form'))
 
       expect(await screen.findByText('Une journée type porte déjà ce nom.')).toBeInTheDocument()
-      expect(addSpy).not.toHaveBeenCalled()
+      expect(updateSpy).not.toHaveBeenCalled()
       const allTemplates = await db.dayTemplates.toArray()
       expect(allTemplates).toHaveLength(2)
       expect(allTemplates.find((template) => template.id === templateAId)).toMatchObject({ name: 'Modèle A' })
@@ -1340,13 +1367,13 @@ describe('ConfigurationView', () => {
           { id: templateAId, name: 'Modèle A' },
           { id: templateBId, name: 'Modèle B' },
         ])
-        // Le mock retarde la transaction ENTIÈRE (archive+clone) SANS la
-        // remplacer : `resolveTransaction` déclenche la vraie transaction une
-        // fois appelé, pour prouver que la garde ne fait que retarder la
-        // fermeture de l'IHM, jamais l'écriture elle-même. On retarde l'ENTRÉE
-        // de la transaction, pas un appel Dexie à l'intérieur (`add`/`update`)
-        // : celui-ci ne serait invoqué qu'après l'opération précédente déjà en
-        // vol, un délai que le test ne contrôle pas.
+        // Le mock retarde la transaction ENTIÈRE SANS la remplacer :
+        // `resolveTransaction` déclenche la vraie transaction une fois appelé,
+        // pour prouver que la garde ne fait que retarder la fermeture de
+        // l'IHM, jamais l'écriture elle-même. On retarde l'ENTRÉE de la
+        // transaction, pas un appel Dexie à l'intérieur : celui-ci ne serait
+        // invoqué qu'après l'opération précédente déjà en vol, un délai que le
+        // test ne contrôle pas.
         const realTransaction = db.transaction.bind(db)
         let resolveTransaction
         vi.spyOn(db, 'transaction').mockImplementationOnce(
@@ -1372,20 +1399,19 @@ describe('ConfigurationView', () => {
 
         // La sauvegarde de A aboutit maintenant, en retard.
         resolveTransaction()
-        // Archive+clone : la ligne A d'origine est archivée avec son nom
-        // d'origine intact, pas mutée en "A renommé".
+        // Renommage en place : c'est la ligne A elle-même qui porte le nouveau
+        // nom, sous son id d'origine, sans ligne supplémentaire.
         await waitFor(async () => {
-          const originalA = await db.dayTemplates.get(templateAId)
-          expect(originalA).toMatchObject({ archived: true, name: 'Modèle A' })
+          const templateA = await db.dayTemplates.get(templateAId)
+          expect(templateA).toMatchObject({ id: templateAId, name: 'A renommé' })
         })
-        const renamedA = (await db.dayTemplates.toArray()).find((template) => template.name === 'A renommé')
-        expect(renamedA).toBeDefined()
-        expect(renamedA.archived).toBeFalsy()
+        expect(await db.dayTemplates.count()).toBe(2)
+        expect(await db.dayTemplates.get(templateBId)).toMatchObject({ name: 'Modèle B' })
 
         // Le formulaire ouvert doit rester celui de B, avec sa valeur intacte —
         // pas refermé par la fin (tardive) de la sauvegarde de A. `editingTemplateId`
-        // pointait déjà vers B avant que la transaction de A n'aboutisse : ni la
-        // fermeture nominale ni le suivi de clone ne s'appliquent à B.
+        // pointait déjà vers B avant que la transaction de A n'aboutisse, donc la
+        // fermeture automatique ne s'applique pas à lui.
         expect(screen.getByLabelText('Nouveau nom de la journée type')).toBeInTheDocument()
         expect(screen.getByLabelText('Nouveau nom de la journée type')).toHaveValue('Modèle B')
       })
@@ -1445,10 +1471,11 @@ describe('ConfigurationView', () => {
         const dayTemplateId = crypto.randomUUID()
         await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
         // Retarde la transaction entière (cf. les tests ci-dessus) — mocker
-        // `db.dayTemplates.update` ne conviendrait plus ici : ce n'est plus le
-        // 1er appel Dexie de `submitRenameTemplate` (désormais `add`), donc il
-        // ne serait invoqué qu'après un aller-retour réel sur `add` que ce
-        // test ne contrôle pas.
+        // `db.dayTemplates.update` ne conviendrait pas : ce n'est pas le 1er
+        // appel Dexie de `submitRenameTemplate` (la re-vérification atomique de
+        // doublon le précède à l'intérieur de la transaction), il ne serait
+        // donc invoqué qu'après un aller-retour réel que ce test ne contrôle
+        // pas.
         let resolveTransaction
         vi.spyOn(db, 'transaction').mockImplementationOnce(
           () =>
@@ -1558,19 +1585,18 @@ describe('ConfigurationView', () => {
         fireEvent.change(input, { target: { value: 'Bureau 2' } })
 
         resolveTransaction()
-        // Archive+clone : la ligne d'origine est archivée avec son nom
-        // d'origine intact ; le nom "Bureau" est porté par le clone.
+        // Renommage en place : la ligne d'origine porte maintenant "Bureau",
+        // la valeur réellement envoyée — "Bureau 2" n'a pas encore été soumis.
         await waitFor(async () => {
-          const original = await db.dayTemplates.get(dayTemplateId)
-          expect(original).toMatchObject({ archived: true, name: 'Télétravail' })
+          const template = await db.dayTemplates.get(dayTemplateId)
+          expect(template).toMatchObject({ id: dayTemplateId, name: 'Bureau' })
         })
-        const activeTemplate = (await db.dayTemplates.toArray()).find((template) => !template.archived)
-        expect(activeTemplate).toMatchObject({ name: 'Bureau' })
+        expect(await db.dayTemplates.count()).toBe(1)
 
-        // Le formulaire doit rester ouvert avec la saisie la plus récente,
-        // pas se refermer et effacer "Bureau 2" au seul motif que le champ
-        // porte toujours (via le suivi de clone, `editingTemplateId` a basculé
-        // vers le clone) sur une ligne active.
+        // Le formulaire doit rester ouvert avec la saisie la plus récente, pas
+        // se refermer et effacer "Bureau 2". La ligne restant ACTIVE sous le
+        // même id, son <li> n'est jamais démonté : il n'y a plus aucun suivi
+        // d'id à faire pour que le formulaire survive.
         expect(screen.getByLabelText('Nouveau nom de la journée type')).toHaveValue('Bureau 2')
       })
 
@@ -1672,7 +1698,11 @@ describe('ConfigurationView', () => {
     })
 
     describe('Correctifs de revue de code (2026-08-11, spec-6-1-corrections-findings-revue-2)', () => {
-      it('un 2e renommage après une frappe tardive clone à partir du clone, sans ligne orpheline', async () => {
+      // Scénarios posés par le spec -2 (archive+clone du renommage), conservés
+      // après le revert du spec -4 : l'entrelacement qu'ils exercent reste
+      // pertinent, seul le résultat attendu change — le renommage mute
+      // désormais sa ligne en place, donc aucun id ne bouge.
+      it('un 2e renommage après une frappe tardive réécrit la MÊME ligne, sans clone ni orphelin', async () => {
         const templateAId = crypto.randomUUID()
         const templateBId = crypto.randomUUID()
         await db.dayTemplates.bulkAdd([
@@ -1720,43 +1750,35 @@ describe('ConfigurationView', () => {
         // garde de génération empêchera la fermeture automatique.
         fireEvent.change(input, { target: { value: 'A renommé encore' } })
 
-        // La 1ʳᵉ transaction aboutit : elle crée le 1er clone ("A renommé"),
-        // archive A, et repointe la plage + la journée planifiée actives.
-        // Le garde de génération garde le formulaire ouvert et le fait suivre
-        // le clone (sinon la ligne archivée disparaîtrait de la liste filtrée
-        // et démonterait le formulaire sous l'utilisateur).
+        // La 1ʳᵉ transaction aboutit : elle écrit "A renommé" sur la ligne A,
+        // qui reste active. Le garde de génération garde le formulaire ouvert
+        // avec la saisie la plus récente — et comme la ligne n'est jamais
+        // archivée, son <li> reste monté sans rien avoir à rattraper.
         resolveTransaction()
         await waitFor(async () => {
-          const originalA = await db.dayTemplates.get(templateAId)
-          expect(originalA).toMatchObject({ archived: true, name: 'Modèle A' })
+          const templateA = await db.dayTemplates.get(templateAId)
+          expect(templateA).toMatchObject({ id: templateAId, name: 'A renommé' })
         })
         expect(screen.getByLabelText('Nouveau nom de la journée type')).toHaveValue('A renommé encore')
 
-        // 2e envoi : soumis maintenant que le formulaire suit le clone actif.
+        // 2e envoi : il vise toujours le même id, jamais un id archivé.
         fireEvent.submit(screen.getByLabelText('Nouveau nom de la journée type').closest('form'))
 
         await waitFor(() =>
           expect(screen.queryByLabelText('Nouveau nom de la journée type')).not.toBeInTheDocument(),
         )
 
+        // Deux envois successifs, toujours deux lignes en tout : aucune ligne
+        // intermédiaire archivée, aucun clone orphelin.
         const allTemplates = await db.dayTemplates.toArray()
-        // Deux lignes archivées (le modèle A d'origine, puis le 1er clone
-        // "A renommé", lui-même remplacé par le 2e envoi) + une seule ligne
-        // active au final, plus le modèle B jamais touché.
-        const activeTemplates = allTemplates.filter((template) => !template.archived)
-        expect(activeTemplates.map((template) => template.name).sort()).toEqual(['A renommé encore', 'Modèle B'])
-        const finalTemplateId = activeTemplates.find((template) => template.name === 'A renommé encore').id
+        expect(allTemplates).toHaveLength(2)
+        expect(allTemplates.every((template) => !template.archived)).toBe(true)
+        expect(allTemplates.map((template) => template.name).sort()).toEqual(['A renommé encore', 'Modèle B'])
+        expect(await db.dayTemplates.get(templateAId)).toMatchObject({ name: 'A renommé encore' })
 
-        // Aucune ligne orpheline : la plage et la journée planifiée actives
-        // pointent toutes deux vers le DERNIER clone, pas vers le 1er
-        // (intermédiaire, désormais archivé lui aussi).
-        const activeBlocks = (await db.timeBlocks.toArray()).filter((block) => !block.archived)
-        expect(activeBlocks).toHaveLength(1)
-        expect(activeBlocks[0].dayTemplateId).toBe(finalTemplateId)
-
-        const activePlannedDays = (await db.plannedDays.toArray()).filter((day) => !day.archived)
-        expect(activePlannedDays).toHaveLength(1)
-        expect(activePlannedDays[0].dayTemplateId).toBe(finalTemplateId)
+        // La plage et la journée planifiée n'ont jamais été repointées.
+        expect(await db.timeBlocks.get(blockId)).toMatchObject({ dayTemplateId: templateAId })
+        expect(await db.plannedDays.get(plannedDayId)).toMatchObject({ dayTemplateId: templateAId })
       })
 
       it('une 2e édition de plage après une frappe tardive clone à partir du clone, sans ligne orpheline', async () => {
@@ -1826,15 +1848,15 @@ describe('ConfigurationView', () => {
         expect(pendingTask.timeBlockId).toBe(activeBlocks[0].id)
       })
 
-      it('une édition de plage en vol pendant le renommage de son modèle parent clone vers le NOUVEL id, pas l’ancien', async () => {
-        // Preuve que le nouveau clone de plage lit `dayTemplateId` DEPUIS
-        // L'INTÉRIEUR de sa transaction (`db.timeBlocks.get(blockId)`), pas
-        // une valeur figée à l'appel (`selectedDayTemplateId` ou même
-        // `currentBlock.dayTemplateId` calculé avant l'attente — les deux
-        // seraient tout aussi périmés l'un que l'autre si le renommage du
-        // modèle parent aboutit PENDANT que cette édition de plage est
-        // elle-même en vol) : sans cette relecture, le clone de plage
-        // resterait rattaché à l'ancien id, désormais archivé et invisible.
+      it('une édition de plage en vol pendant le renommage de son modèle parent garde la plage rattachée à ce modèle', async () => {
+        // Ce test prouvait, du temps de l'archive+clone du renommage, que le
+        // clone de plage lisait son `dayTemplateId` DEPUIS L'INTÉRIEUR de sa
+        // transaction pour suivre le nouvel id du modèle. Le renommage mutant
+        // désormais sa ligne en place, cette bascule d'id n'existe plus : ce
+        // qui reste à garantir, et que ce test vérifie, c'est que
+        // l'entrelacement des deux écritures laisse un état cohérent — un seul
+        // modèle actif (renommé, même id) et une seule plage active, toujours
+        // rattachée à lui.
         const dayTemplateId = crypto.randomUUID()
         await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
         const categoryId = crypto.randomUUID()
@@ -1864,25 +1886,19 @@ describe('ConfigurationView', () => {
 
         // ...pendant ce temps, le modèle parent est renommé — cette 2e
         // transaction n'est PAS retardée (mockImplementationOnce n'intercepte
-        // que la 1ʳᵉ) : elle s'exécute réellement, archive l'ancien id, et
-        // repointe la plage encore active (dayTemplateId inchangé jusqu'ici)
-        // vers le nouveau modèle.
+        // que la 1ʳᵉ) : elle s'exécute réellement et mute la ligne en place.
         fireEvent.click(screen.getByRole('button', { name: 'Modifier Télétravail' }))
         fireEvent.change(screen.getByLabelText('Nouveau nom de la journée type'), { target: { value: 'Bureau' } })
         fireEvent.submit(screen.getByLabelText('Nouveau nom de la journée type').closest('form'))
 
         await waitFor(async () => {
-          const originalTemplate = await db.dayTemplates.get(dayTemplateId)
-          expect(originalTemplate).toMatchObject({ archived: true })
+          const template = await db.dayTemplates.get(dayTemplateId)
+          expect(template).toMatchObject({ id: dayTemplateId, name: 'Bureau' })
         })
-        const renamedTemplate = (await db.dayTemplates.toArray()).find(
-          (template) => !template.archived && template.name === 'Bureau',
-        )
-        expect(renamedTemplate).toBeDefined()
-        // La plage encore active suit déjà le nouveau modèle, avant même que
-        // l'édition de plage (toujours en vol) n'ait écrit quoi que ce soit.
-        const blockBeforeEditResolves = await db.timeBlocks.get(blockId)
-        expect(blockBeforeEditResolves.dayTemplateId).toBe(renamedTemplate.id)
+        expect(await db.dayTemplates.count()).toBe(1)
+        // Le renommage n'a pas touché à la plage : son rattachement est resté
+        // valide pendant toute la durée de l'édition en vol.
+        expect(await db.timeBlocks.get(blockId)).toMatchObject({ dayTemplateId })
 
         // L'édition de plage aboutit maintenant, en retard.
         resolveBlockEditTransaction()
@@ -1890,11 +1906,82 @@ describe('ConfigurationView', () => {
 
         const activeBlocks = (await db.timeBlocks.toArray()).filter((block) => !block.archived)
         expect(activeBlocks).toHaveLength(1)
-        // Le clone créé par l'édition de plage doit pointer vers le NOUVEAU
-        // modèle (celui vu au moment où sa transaction s'exécute), pas vers
-        // l'ancien id (archivé, invisible) capturé au moment de l'appel.
-        expect(activeBlocks[0].dayTemplateId).toBe(renamedTemplate.id)
+        // La plage clonée par l'édition reste rattachée au modèle, toujours
+        // sous le même id — donc toujours visible dans le panneau du modèle
+        // sélectionné, qui n'a pas bougé non plus.
+        expect(activeBlocks[0].dayTemplateId).toBe(dayTemplateId)
       })
+    })
+
+    describe('Correctifs de revue de code (2026-08-12, spec-6-1-corrections-findings-revue-4)', () => {
+      it('signale une plage disparue au lieu de lever un TypeError maquillé', async () => {
+        // `submitEditBlock` relit la ligne dans sa transaction. Si elle a
+        // disparu entre le rendu et l'écriture (restauration de sauvegarde,
+        // resetDatabase, second onglet), le `get` rend `undefined` : sans le
+        // garde, `liveBlock.dayTemplateId` lève un TypeError, avalé par le
+        // catch générique et affiché comme « Impossible de modifier ». Le
+        // garde dit ce qui s'est réellement passé — et n'écrit aucun clone.
+        const dayTemplateId = crypto.randomUUID()
+        await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+        const categoryId = crypto.randomUUID()
+        await db.categories.add({ id: categoryId, name: 'Travail', color: '#BFDBFE' })
+        const blockId = crypto.randomUUID()
+        await db.timeBlocks.add({ id: blockId, dayTemplateId, categoryId, startTime: '09:00', endTime: '10:00' })
+
+        render(<ConfigurationView />)
+        fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
+        await screen.findByText('09:00 – 10:00')
+
+        fireEvent.click(screen.getByRole('button', { name: 'Modifier la plage 09:00 – 10:00' }))
+        fireEvent.change(screen.getAllByLabelText('Début')[0], { target: { value: '08:00' } })
+
+        // La ligne s'évapore juste avant la soumission.
+        await db.timeBlocks.delete(blockId)
+        fireEvent.submit(screen.getAllByLabelText('Catégorie')[0].closest('form'))
+
+        expect(await screen.findByText("Cette plage horaire n'existe plus.")).toBeInTheDocument()
+        expect(await db.timeBlocks.count()).toBe(0)
+      })
+
+      it('signale une journée type disparue au lieu de refermer le formulaire comme sur un succès', async () => {
+        // `db.dayTemplates.update()` sur une ligne absente rend 0 sans rien
+        // écrire : sans le garde, le renommage serait perdu en silence et le
+        // formulaire se refermerait comme après une sauvegarde réussie.
+        const dayTemplateId = crypto.randomUUID()
+        await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+
+        render(<ConfigurationView />)
+        await screen.findByRole('button', { name: 'Télétravail' })
+        fireEvent.click(screen.getByRole('button', { name: 'Modifier Télétravail' }))
+        fireEvent.change(screen.getByLabelText('Nouveau nom de la journée type'), { target: { value: 'Bureau' } })
+
+        await db.dayTemplates.delete(dayTemplateId)
+        fireEvent.submit(screen.getByLabelText('Nouveau nom de la journée type').closest('form'))
+
+        expect(await screen.findByText("Cette journée type n'existe plus.")).toBeInTheDocument()
+        expect(await db.dayTemplates.count()).toBe(0)
+      })
+
+      it('ne renomme jamais une journée type archivée (son nom porte l’historique des jours écoulés)', async () => {
+        // Une ligne archivée est le nom sous lequel les journées déjà écoulées
+        // s'affichent encore. La renommer réécrirait cet historique — exactement
+        // ce que le soft delete existe pour préserver.
+        const dayTemplateId = crypto.randomUUID()
+        await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+
+        render(<ConfigurationView />)
+        await screen.findByRole('button', { name: 'Télétravail' })
+        fireEvent.click(screen.getByRole('button', { name: 'Modifier Télétravail' }))
+        fireEvent.change(screen.getByLabelText('Nouveau nom de la journée type'), { target: { value: 'Bureau' } })
+
+        // Supprimée (= archivée) depuis un second onglet pendant l'édition.
+        await db.dayTemplates.update(dayTemplateId, { archived: true })
+        fireEvent.submit(screen.getByLabelText('Nouveau nom de la journée type').closest('form'))
+
+        expect(await screen.findByText("Cette journée type n'existe plus.")).toBeInTheDocument()
+        expect(await db.dayTemplates.get(dayTemplateId)).toMatchObject({ name: 'Télétravail', archived: true })
+      })
+
     })
 
     describe('Correctifs de revue de code (2026-08-11, spec-6-1-corrections-findings-revue-3)', () => {
@@ -1972,7 +2059,7 @@ describe('ConfigurationView', () => {
         )
       })
 
-      it('replie le focus sur le titre de section après un renommage réussi (le bouton « Modifier » d’origine est démonté)', async () => {
+      it('restitue le focus au bouton « Modifier » du modèle après un renommage réussi', async () => {
         const dayTemplateId = crypto.randomUUID()
         await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
 
@@ -1983,13 +2070,14 @@ describe('ConfigurationView', () => {
         fireEvent.change(screen.getByLabelText('Nouveau nom de la journée type'), { target: { value: 'Bureau' } })
         fireEvent.submit(screen.getByLabelText('Nouveau nom de la journée type').closest('form'))
 
-        // Archive+clone (spec-6-1-corrections-findings-revue-2.md) : le
-        // renommage aboutit TOUJOURS sous un nouvel id, jamais en mutant la
-        // ligne d'origine — le bouton "Modifier Télétravail" capturé plus
-        // haut est donc irrémédiablement démonté au succès, jamais retrouvé
-        // dans la Map, d'où le repli systématique sur le titre de section
-        // (contrairement à un simple Annuler, cf. les tests ci-dessus).
-        await waitFor(() => expect(screen.getByText('Journées types')).toHaveFocus())
+        // Le renommage mutant la ligne en place, l'id survit à la soumission :
+        // la Map (`templateEditTriggerRefs`) retrouve le bouton "Modifier" de
+        // CE modèle, remonté avec son nouveau libellé — exactement comme après
+        // un Annuler. Aucun repli sur le titre de section n'est nécessaire,
+        // contrairement à l'archive+clone de l'essai précédent, qui démontait
+        // définitivement le déclencheur.
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Modifier Bureau' })).toHaveFocus())
+        expect(screen.getByText('Journées types')).not.toHaveFocus()
       })
 
       it('rejette une plage horaire dont le Début est postérieur à la Fin (ajout)', async () => {
@@ -2078,18 +2166,18 @@ describe('ConfigurationView', () => {
         ).not.toBeInTheDocument()
       })
 
-      it('ne vole pas le focus vers le champ quand l’utilisateur a déjà quitté le formulaire avant qu’une sauvegarde tardive n’aboutisse', async () => {
-        // Trouvé en revue adversarielle : le suivi de clone (spec -2) fait
-        // passer `editingTemplateId` de non-null à non-null, une transition
-        // que l'effet de focus ne distinguait pas d'une vraie ouverture —
-        // volant le focus de l'utilisateur vers le champ de renommage au
-        // moment où sa sauvegarde tardive aboutit enfin, même s'il avait
-        // depuis déplacé son focus sur "Annuler". Le focus finit par retomber
-        // sur <body> une fois le <li> remonté sous le nouvel id (le nœud
-        // "Annuler" que l'utilisateur avait ciblé est alors détaché) — une
-        // limitation résiduelle du même ordre que "Zombie Focus Fallback is
-        // Fragile" (deferred-work.md), mais le bug précis testé ici — le vol
-        // de focus VERS le champ — ne doit plus se produire.
+      it('laisse le focus où l’utilisateur l’a mis quand une sauvegarde tardive aboutit', async () => {
+        // Trouvé en revue adversarielle du temps de l'archive+clone : le suivi
+        // de clone (spec -2) faisait passer `editingTemplateId` de non-null à
+        // non-null, une transition que l'effet de focus ne distinguait pas
+        // d'une vraie ouverture — volant le focus vers le champ de renommage
+        // au moment où la sauvegarde tardive aboutissait, même si
+        // l'utilisateur l'avait depuis déplacé sur "Annuler". Le renommage en
+        // place supprime la cause à la racine : plus de bascule d'id, donc
+        // plus de remount, donc rien qui puisse déplacer le focus. La
+        // limitation résiduelle alors assumée (focus retombant sur <body>
+        // parce que le nœud "Annuler" ciblé était détaché par le remount)
+        // disparaît avec elle : le bouton garde réellement son focus.
         const dayTemplateId = crypto.randomUUID()
         await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
 
@@ -2116,13 +2204,14 @@ describe('ConfigurationView', () => {
         cancelButton.focus()
         expect(cancelButton).toHaveFocus()
 
-        // La sauvegarde tardive aboutit enfin : le formulaire suit le clone.
+        // La sauvegarde tardive aboutit enfin.
         resolveTransaction()
         await waitFor(async () => {
-          const original = await db.dayTemplates.get(dayTemplateId)
-          expect(original).toMatchObject({ archived: true })
+          const template = await db.dayTemplates.get(dayTemplateId)
+          expect(template).toMatchObject({ id: dayTemplateId, name: 'Bureau' })
         })
         expect(screen.queryByLabelText('Nouveau nom de la journée type')).not.toHaveFocus()
+        expect(cancelButton).toHaveFocus()
       })
 
       it('conserve le focus dans le champ quand l’utilisateur y tape encore au moment où une sauvegarde tardive aboutit', async () => {
@@ -2153,12 +2242,13 @@ describe('ConfigurationView', () => {
 
         resolveTransaction()
         await waitFor(async () => {
-          const original = await db.dayTemplates.get(dayTemplateId)
-          expect(original).toMatchObject({ archived: true })
+          const template = await db.dayTemplates.get(dayTemplateId)
+          expect(template).toMatchObject({ id: dayTemplateId, name: 'Bureau' })
         })
-        // Nouveau nœud DOM (le <li> a été remonté sous le nouvel id), mais
-        // toujours le champ de renommage, avec la saisie préservée.
+        // Le MÊME nœud DOM (aucun remount : l'id de la ligne n'a pas bougé),
+        // toujours focalisé, avec la saisie préservée.
         const currentInput = screen.getByLabelText('Nouveau nom de la journée type')
+        expect(currentInput).toBe(input)
         expect(currentInput).toHaveFocus()
         expect(currentInput).toHaveValue('Bureau 2')
       })

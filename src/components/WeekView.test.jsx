@@ -1813,6 +1813,119 @@ describe('WeekView', () => {
       })
     })
 
+    it('replanifie une date dont la journée est archivée en créant une NOUVELLE ligne active', async () => {
+      const teletravailId = crypto.randomUUID()
+      const weekendId = crypto.randomUUID()
+      await db.dayTemplates.bulkAdd([
+        { id: teletravailId, name: 'Télétravail' },
+        { id: weekendId, name: 'Week-end' },
+      ])
+      const archivedId = crypto.randomUUID()
+      await db.plannedDays.add({
+        id: archivedId,
+        date: '2026-07-06',
+        dayTemplateId: teletravailId,
+        archived: true,
+      })
+
+      render(<WeekView />)
+      const mondayRow = (await screen.findByText('Lundi 06/07')).closest('li.week-view__day')
+      // Une ligne archivée ne compte pas comme une planification : aucune
+      // confirmation d'écrasement n'est demandée, l'assignation est directe.
+      await within(mondayRow).findByText('Aucune journée planifiée')
+      fireEvent.change(within(mondayRow).getByLabelText('Journée type'), {
+        target: { value: weekendId },
+      })
+      fireEvent.click(within(mondayRow).getByRole('button', { name: 'Assigner' }))
+
+      await waitFor(async () => {
+        const rows = await db.plannedDays.where('date').equals('2026-07-06').toArray()
+        expect(rows).toHaveLength(2)
+      })
+      // La ligne archivée garde son id, son `archived` ET son `dayTemplateId` :
+      // le `.put()` non filtré la ressuscitait silencieusement en écrasant les
+      // deux derniers, détruisant l'historique qu'elle existe pour préserver.
+      expect(await db.plannedDays.get(archivedId)).toMatchObject({
+        archived: true,
+        dayTemplateId: teletravailId,
+      })
+      const active = (await db.plannedDays.toArray()).find((row) => !row.archived)
+      expect(active).toMatchObject({ date: '2026-07-06', dayTemplateId: weekendId })
+      expect(active.id).not.toBe(archivedId)
+      expect(
+        await within(mondayRow).findByText('Week-end', { selector: '.week-view__day-template' }),
+      ).toBeInTheDocument()
+    })
+
+    it('ne laisse jamais deux journées ACTIVES sur une même date, malgré la perte de l’index unique', async () => {
+      // C'est l'invariant que `&date` garantissait au niveau du schéma jusqu'en
+      // v11 et que la v12 confie à l'applicatif : la lecture d'`upsertPlannedDay`
+      // se fait DANS sa transaction et réutilise l'id de la ligne active
+      // existante. Rien d'autre ne pinne cet invariant depuis que le test
+      // `rejects a second plannedDay for a date that is already planned` a été
+      // inversé dans db.test.js.
+      const teletravailId = crypto.randomUUID()
+      const weekendId = crypto.randomUUID()
+      await db.dayTemplates.bulkAdd([
+        { id: teletravailId, name: 'Télétravail' },
+        { id: weekendId, name: 'Week-end' },
+      ])
+      const initialId = crypto.randomUUID()
+      await db.plannedDays.add({ id: initialId, date: '2026-07-06', dayTemplateId: teletravailId })
+
+      render(<WeekView />)
+      const mondayRow = (await screen.findByText('Lundi 06/07')).closest('li.week-view__day')
+      await within(mondayRow).findByText('Télétravail', { selector: '.week-view__day-template' })
+
+      // Réassignation sur une date DÉJÀ planifiée : une confirmation d'écrasement
+      // est demandée, contrairement au cas de la ligne archivée ci-dessus.
+      fireEvent.change(within(mondayRow).getByLabelText('Journée type'), {
+        target: { value: weekendId },
+      })
+      fireEvent.click(within(mondayRow).getByRole('button', { name: 'Assigner' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Confirmer' }))
+
+      await waitFor(async () => {
+        const rows = await db.plannedDays.where('date').equals('2026-07-06').toArray()
+        const actives = rows.filter((row) => !row.archived)
+        expect(actives).toHaveLength(1)
+        // La ligne active est RÉUTILISÉE, pas doublée : même id, modèle mis à jour.
+        expect(actives[0]).toMatchObject({ id: initialId, dayTemplateId: weekendId })
+      })
+      expect(await db.plannedDays.count()).toBe(1)
+    })
+
+    it('traite une semaine source entièrement archivée comme vide, sans recopier ses modèles en avant', async () => {
+      const dayTemplateId = crypto.randomUUID()
+      await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
+      await db.plannedDays.bulkAdd([
+        { id: crypto.randomUUID(), date: '2026-07-06', dayTemplateId },
+        { id: crypto.randomUUID(), date: '2026-07-08', dayTemplateId },
+      ])
+
+      render(<WeekView />)
+      await screen.findByText('Lundi 06/07')
+      const duplicateButton = screen.getByRole('button', { name: 'Dupliquer sur la semaine suivante' })
+      await waitFor(() => expect(duplicateButton).not.toBeDisabled())
+
+      // Les deux journées sont supprimées (archivées) juste avant le clic, donc
+      // après le dernier rendu : le snapshot `useLiveQuery` que lit la garde
+      // d'IHM les croit encore actives — même situation qu'un second onglet qui
+      // aurait vidé la semaine entre-temps. C'est donc la relecture DANS la
+      // transaction qui doit trancher.
+      await db.plannedDays.toCollection().modify({ archived: true })
+      fireEvent.click(duplicateButton)
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        /aucune journée planifiée cette semaine à dupliquer/i,
+      )
+      // Aucune ligne créée sur la semaine suivante : sans le filtre, le
+      // `dayTemplateId` de lignes archivées y était recopié en ligne ACTIVE.
+      const rows = await db.plannedDays.toArray()
+      expect(rows).toHaveLength(2)
+      expect(rows.every((row) => row.archived)).toBe(true)
+    })
+
     it('renvoie une tâche déjà terminée d’une plage archivée vers « Tâches sans plage horaire », sans toucher à son timeBlockId', async () => {
       const dayTemplateId = crypto.randomUUID()
       await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })

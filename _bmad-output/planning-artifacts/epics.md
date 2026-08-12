@@ -75,10 +75,10 @@ As a Utilisateur fatigué, I want taper rapidement mes tâches dans un champ per
 Chore d'infrastructure : image Node 22 partagée entre `docker-compose.yml` et le devcontainer VS Code, serveur Vite exposé sur le port 5173.
 *Traçé sous `spec-1-2-environnement-de-test-local.md` (route one-shot).*
 
-**Story 1.3 : Enrichissement des tâches (Priorité et Catégorie)** `[DONE]`
+**Story 1.3 : Enrichissement des tâches (Priorité et Catégorie)** `[DONE — ÉVOLUE VERS 7.2]`
 As a Utilisateur, I want pouvoir modifier une tâche du Dépôt pour lui ajouter une catégorie et un niveau de priorité, So that je prépare la tâche pour qu'elle puisse être planifiée dans ma semaine.
 → A livré l'échelle de priorité `must` / `should` / `could` (`src/constants/priority.js`) **et** l'ouverture de la fiche par swipe-to-edit (`TaskCard.jsx`).
-> ✅ **Marqueur de dépréciation retiré le 2026-07-28.** Cette story était marquée « évolue vers 7.1, 7.2 ». L'Epic 7 ayant été supprimée (aucune exigence source), sa spécification **reste pleinement en vigueur**.
+> ✅ **Marqueur mis à jour :** Évolue vers la Story 7.2 (remplacement de la Catégorie par l'Activité).
 
 **Story 1.4 : Checklists internes (Prérequis)** `[DONE]`
 As a Utilisateur, I want pouvoir ajouter une liste de sous-étapes textuelles à une tâche, So that je n'oublie pas les prérequis nécessaires pour accomplir cette tâche.
@@ -121,9 +121,10 @@ Protéger l'utilisateur de l'effet boule de neige : les tâches ratées ne s'acc
 As a Utilisateur, I want pouvoir glisser-déposer des tâches de mon Dépôt vers les plages horaires de ma journée, So that je m'engage facilement à accomplir ces tâches aujourd'hui.
 > ✅ **Marqueur de dépréciation retiré le 2026-07-28.** Cette story était marquée « évolue vers 6.3 », lorsque les routines étaient spécifiées comme un clonage au drag & drop. Le modèle retenu attache désormais les routines aux Journées Types (Story 6.2) : le drag & drop conserve son comportement de **déplacement**, sans cas particulier.
 
-**Story 3.2 : Le Saut de Cycle (Amnésie Bienveillante)** `[DONE]`
+**Story 3.2 : Le Saut de Cycle (Amnésie Bienveillante)** `[DONE — ÉVOLUE VERS 7.1]`
 As a Utilisateur, I want que les tâches ratées soient repoussées à la prochaine plage cohérente, So that je ne me réveille jamais avec des listes anxiogènes de tâches en retard.
 *Fichiers : `services/cycleJump.js` — invariants AD-3 (repli vers le Dépôt) et AD-4.*
+> ✅ **Marqueur mis à jour :** Évolue vers la Story 7.1 (Fin de l'Amnésie Bienveillante).
 
 **Story 3.3 : Suggestions d'enrichissement sur report** `[DONE]`
 As a Utilisateur, I want que le système m'aide à catégoriser une tâche du Dépôt que je n'arrête pas de repousser, So that la tâche puisse intégrer le mécanisme de Saut de Cycle.
@@ -189,7 +190,7 @@ As a Utilisateur, I want une application robuste qui ne crée jamais de doublons
 Faire de la vue Semaine le véritable poste de pilotage de la planification hebdomadaire : vision long terme sans jamais perdre le Dépôt de vue. **Niveau 1 — Critique** : ces deux manques empêchent aujourd'hui la session de planification du dimanche soir, qui est la promesse principale de l'outil.
 *Couvre PRD §3.6 (navigation temporelle + accès au dépôt). Remplace l'« Epic A » (voir Annexe A).*
 
-**Story 5.1 : Navigation Temporelle S+4 (Issue #4)** `[DONE]`
+**Story 5.1 : Navigation Temporelle S+4 (Issue #4)** `[DONE — ÉVOLUE VERS 7.1]`
 As a Utilisateur, I want naviguer dans le futur (jusqu'à 4 semaines) sur ma vue Semaine, So that je peux préparer mon planning mensuel.
 
 **Acceptance Criteria :**
@@ -205,6 +206,8 @@ As a Utilisateur, I want naviguer dans le futur (jusqu'à 4 semaines) sur ma vue
 > ✅ **Borne passée tranchée le 2026-07-28 :** la navigation s'arrête à la **semaine courante**. Motif : l'outil repose sur l'amnésie bienveillante — il ne confronte jamais l'utilisateur à ses semaines écoulées et à ce qui n'y a pas été fait. Aucune des quatre issues ne demande d'accès au passé ; l'Issue #4 ne parle que de « programmer sur le mois » à venir. Décision réversible si un retour utilisateur l'exige.
 >
 > 📌 **Clôturée le 2026-08-07** (rounds 1+2 de revue traités, focus a11y/`TaskListItem`/`useTodayISO`).
+>
+> ✅ **Marqueur mis à jour :** Évolue vers la Story 7.1 (Navigation vers le passé désormais autorisée).
 
 **Story 5.2 : Affichage du Dépôt sur la Vue Semaine (Issue #5)** `[DONE]`
 As a Utilisateur, I want garder un œil sur mon Dépôt pendant que je planifie sur la Semaine, So that je glisse-dépose sans changer d'écran.

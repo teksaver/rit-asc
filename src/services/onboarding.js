@@ -1,4 +1,5 @@
 import { db } from '../db'
+import { instantiateRoutineClones } from './routines'
 
 const STANDARD_CATEGORIES = [
   { name: 'Travail', color: '#BFDBFE' },
@@ -47,6 +48,8 @@ export async function ensureOnboarding() {
       db.dayTemplates,
       db.timeBlocks,
       db.plannedDays,
+      db.tasks,
+      db.templateRoutines,
       async () => {
         const [categoryCount, dayTemplateCount] = await Promise.all([
           db.categories.count(),
@@ -89,7 +92,15 @@ export async function ensureOnboarding() {
         const todayISO = toISODate(new Date())
         const existingPlannedDay = await db.plannedDays.where('date').equals(todayISO).first()
         if (!existingPlannedDay) {
-          await db.plannedDays.add({ id: generateId(), date: todayISO, dayTemplateId })
+          const plannedDayId = generateId()
+          await db.plannedDays.add({ id: plannedDayId, date: todayISO, dayTemplateId })
+          // 3ᵉ point d'écriture de `plannedDays` (Story 6.2, AD-9), au même
+          // titre qu'`upsertPlannedDay`/`performDuplicate` (WeekView.jsx). Le
+          // modèle standard vient d'être créé ci-dessus, donc aucune Routine
+          // ne peut encore lui être attachée — no-op aujourd'hui, mais garde
+          // le comportement cohérent avec les deux autres points d'entrée si
+          // l'onboarding évolue un jour pour réutiliser un modèle existant.
+          await instantiateRoutineClones(dayTemplateId, plannedDayId)
         }
       },
     )

@@ -5,6 +5,7 @@ import { db, UNASSIGNED_PLANNED_DAY_ID } from '../db'
 import { useIsMounted } from '../hooks/useIsMounted'
 import { useMediaQuery } from '../hooks/useMediaQuery'
 import { useTodayISO } from '../hooks/useTodayISO'
+import { instantiateRoutineClones, ROUTINE_STAYS_IN_DEPOT_MSG } from '../services/routines'
 import { addDays, getWeekRange, parseISODate } from '../services/weekRange'
 import { TaskCard } from './TaskCard'
 import { TaskListItem } from './TaskListItem'
@@ -94,6 +95,14 @@ export function WeekView() {
   const errorSeqRef = useRef(0)
   const [hoveredDropKey, setHoveredDropKey] = useState(null)
   const isMountedRef = useIsMounted()
+  // Reflète l'état réel (ouvert/fermé) du tiroir mobile, pour placer la
+  // bannière d'erreur (Story 6.1) : les tâches sans plage horaire de la grille
+  // peuvent désormais déclencher assignTask/unassignTask depuis EN DEHORS du
+  // Dépôt (contrairement aux cartes du Dépôt lui-même, dont l'unique point
+  // d'entrée mobile est ce tiroir). `isDesktopDepot` seul ne suffit donc plus :
+  // sur mobile, tant que le tiroir est fermé, la bannière doit rester dans le
+  // flux principal, sous peine de rester invisible dans un <dialog> fermé.
+  const [isDepotOpen, setIsDepotOpen] = useState(false)
 
   // Assignation de Journée Type et duplication de semaine (Story 5.4, reprend
   // la logique de l'ex-PlanningView). Verrou volontairement global (pas scopé
@@ -113,9 +122,12 @@ export function WeekView() {
   // Même règle que `pendingTaskIdsRef` plus haut : les gardes de concurrence
   // lisent le ref, jamais l'état. `isPlanBusy` vient de la fermeture de rendu et
   // reste à `false` tant que React n'a pas re-rendu, donc deux clics synchrones
-  // passeraient tous les deux — et `plannedDays.date` étant un index unique, la
-  // seconde écriture lèverait une ConstraintError. L'état ne sert plus qu'à
-  // l'affichage (`aria-disabled`, `aria-busy`).
+  // passeraient tous les deux, et la seconde écriture doublerait la journée.
+  // Ce verrou est d'autant plus indispensable que `plannedDays.date` n'a plus
+  // d'index unique depuis la v12 (incompatible avec le soft delete, cf. db.js) :
+  // c'est lui, avec la lecture transactionnelle d'`upsertPlannedDay`, qui tient
+  // l'unicité de date. L'état ne sert plus qu'à l'affichage (`aria-disabled`,
+  // `aria-busy`).
   const isPlanBusyRef = useRef(false)
   const pendingPlanActionRef = useRef(null)
   const isPlanBusy = isAssigning || isDuplicating || pendingPlanAction !== null
@@ -204,9 +216,13 @@ export function WeekView() {
   //   « Fermer le Dépôt » : après l'annonce, une Entrée réflexe sur un contrôle
   //   destructif fermerait tout le tiroir. Le tiroir étant un <dialog> modal, la
   //   cible doit de toute façon vivre dedans.
+  // `isDepotOpen`, pas `isDesktopDepot` : la bannière suit désormais l'état
+  // réel du tiroir (Story 6.1), pas seulement le point de rupture d'écran —
+  // se replier sur le titre du tiroir alors qu'il est fermé viserait un nœud
+  // inerte et invisible.
   const rescueFocusFromBanner = () => {
     if (!errorBannerRef.current?.contains(document.activeElement)) return
-    const fallback = isDesktopDepot ? headingRef.current : depotHeadingRef.current
+    const fallback = isDepotOpen ? depotHeadingRef.current : headingRef.current
     // Focalisé avant le retrait du nœud : React ne déplace pas le focus en
     // supprimant un élément qui ne l'a plus.
     fallback?.focus()
@@ -227,13 +243,59 @@ export function WeekView() {
     rescueFocusFromBanner()
     setError(null)
     try {
-      await db.tasks.update(taskId, { plannedDayId, timeBlockId: timeBlockId || null })
+      // Le refus de la garde Routine remonte HORS de la transaction plutôt que
+      // d'y rester muet : sans ce sentinelle, rien ne distinguerait côté IHM un
+      // refus d'un succès (la tâche reste simplement dans le Dépôt), alors que
+      // tous les autres gardes de la Story 6.2 s'expliquent. Le cas « tâche
+      // introuvable » est distingué du refus : il n'a rien à dire à
+      // l'utilisateur (la carte a disparu du rendu, elle n'existe plus).
+      const outcome = await db.transaction('rw', db.tasks, async () => {
+        // Une Routine (`isRoutine:true`) ne quitte jamais le Dépôt, y compris
+        // par assignation manuelle (glisser-déposer ou sélecteur) — Story 6.2,
+        // AC déjà approuvée. Re-vérifiée ici plutôt que sur un instantané de
+        // rendu périmé, même précaution que le garde d'attache de
+        // ConfigurationView.jsx (AD-7).
+        const currentTask = await db.tasks.get(taskId)
+        if (!currentTask) return 'missing'
+        if (currentTask.isRoutine) return 'refused-routine'
+        await db.tasks.update(taskId, { plannedDayId, timeBlockId: timeBlockId || null })
+        return 'assigned'
+      })
+      if (outcome === 'refused-routine' && isMountedRef.current) {
+        errorSeqRef.current += 1
+        setError({ text: ROUTINE_STAYS_IN_DEPOT_MSG, key: errorSeqRef.current })
+      }
     } catch (err) {
       console.error(err)
       if (isMountedRef.current) {
         errorSeqRef.current += 1
         setError({
           text: "Impossible d'affecter cette tâche pour le moment.",
+          key: errorSeqRef.current,
+        })
+      }
+    } finally {
+      pendingTaskIdsRef.current.delete(taskId)
+      if (isMountedRef.current) setPendingTaskIds(new Set(pendingTaskIdsRef.current))
+    }
+  }
+
+  // Miroir de `unassignTask` dans TodayView.jsx : mêmes verrou et écriture,
+  // scopés par taskId (cf. pendingTaskIdsRef ci-dessus) comme assignTask.
+  const unassignTask = async (taskId) => {
+    if (pendingTaskIdsRef.current.has(taskId)) return
+    pendingTaskIdsRef.current.add(taskId)
+    setPendingTaskIds(new Set(pendingTaskIdsRef.current))
+    rescueFocusFromBanner()
+    setError(null)
+    try {
+      await db.tasks.update(taskId, { plannedDayId: UNASSIGNED_PLANNED_DAY_ID, timeBlockId: null })
+    } catch (err) {
+      console.error(err)
+      if (isMountedRef.current) {
+        errorSeqRef.current += 1
+        setError({
+          text: 'Impossible de retirer cette tâche pour le moment.',
           key: errorSeqRef.current,
         })
       }
@@ -256,14 +318,31 @@ export function WeekView() {
 
   // L'`id` cible est résolu DANS la transaction, pas lu dans les snapshots
   // `useLiveQuery` du rendu : ceux-ci peuvent être périmés (second onglet, ou
-  // modale de confirmation restée ouverte un moment), et `plannedDays.date`
-  // étant unique, écrire un id périmé sur une date reprise entre-temps lèverait
-  // une ConstraintError. Lecture et écriture partageant la transaction, la date
-  // ne peut pas changer de main entre les deux.
+  // modale de confirmation restée ouverte un moment), donc écrire un id périmé
+  // ferait diverger la date de sa ligne. Lecture et écriture partageant la
+  // transaction, la date ne peut pas changer de main entre les deux.
+  //
+  // La lecture ne considère QUE les lignes actives, et c'est elle qui porte
+  // désormais l'unicité de date : `plannedDays.date` a perdu son index unique
+  // en v12 (cf. db.js), parce qu'un index Dexie couvre aussi les lignes
+  // archivées et interdisait donc de replanifier une date supprimée. Deux
+  // conséquences concrètes ici : une ligne archivée n'est jamais réutilisée
+  // comme cible (le `.put()` effacerait son `archived` et écraserait son
+  // `dayTemplateId` — exactement l'historique que le soft delete existe pour
+  // préserver), et une seconde ligne ACTIVE ne peut pas naître sur une date
+  // qui en a déjà une, puisque son id est réutilisé.
   const upsertPlannedDay = (date, dayTemplateId) =>
-    db.transaction('rw', db.plannedDays, async () => {
-      const existing = await db.plannedDays.where('date').equals(date).first()
-      await db.plannedDays.put({ id: existing?.id ?? crypto.randomUUID(), date, dayTemplateId })
+    db.transaction('rw', db.plannedDays, db.tasks, db.timeBlocks, db.templateRoutines, async () => {
+      const existingActive = await db.plannedDays
+        .where('date')
+        .equals(date)
+        .and((plannedDay) => !plannedDay.archived)
+        .first()
+      const plannedDayId = existingActive?.id ?? crypto.randomUUID()
+      await db.plannedDays.put({ id: plannedDayId, date, dayTemplateId })
+      // Instanciation des clones de Routine (Story 6.2, AD-9) : action
+      // utilisateur explicite (assignation), jamais en tâche de fond (AD-2).
+      await instantiateRoutineClones(dayTemplateId, plannedDayId)
     })
 
   const openPlanConfirm = (action, triggerElement) => {
@@ -351,20 +430,25 @@ export function WeekView() {
     setPlanError(null)
     let sourceWeekWasEmpty = false
     try {
-      await db.transaction('rw', db.plannedDays, async () => {
+      await db.transaction('rw', db.plannedDays, db.tasks, db.timeBlocks, db.templateRoutines, async () => {
         // Les deux semaines sont relues ici, et non reprises des snapshots
         // `useLiveQuery` : même raison que dans `upsertPlannedDay`. On écrit en
         // direct plutôt que de repasser par `upsertPlannedDay`, qui relirait la
-        // base date par date là où deux lectures bornées suffisent.
+        // base date par date là où deux lectures bornées suffisent — d'où le
+        // même filtre `!archived` que lui sur les DEUX lectures.
         const currentRows = await db.plannedDays
           .where('date')
           .between(mondayISO, sundayISO, true, true)
+          .and((plannedDay) => !plannedDay.archived)
           .toArray()
         // `duplicateWeek` a déjà refusé de dupliquer une semaine vide, mais sur
         // la foi du snapshot de rendu. On revérifie l'invariant sur la base :
         // sans cela, une semaine source vidée entre-temps ne déclencherait que
-        // la branche `delete` ci-dessous — la "duplication" effacerait purement
-        // et simplement la semaine cible.
+        // la branche d'archivage ci-dessous — la "duplication" viderait purement
+        // et simplement la semaine cible. Une semaine dont TOUTES les journées
+        // ont été supprimées (donc archivées) compte bien comme vide : sans le
+        // filtre ci-dessus, elle passait pour pleine et recopiait en avant le
+        // `dayTemplateId` de lignes archivées, sous forme de lignes actives.
         if (currentRows.length === 0) {
           sourceWeekWasEmpty = true
           return
@@ -373,6 +457,7 @@ export function WeekView() {
         const nextRows = await db.plannedDays
           .where('date')
           .between(nextWeekMondayISO, nextWeekSundayISO, true, true)
+          .and((plannedDay) => !plannedDay.archived)
           .toArray()
         const currentRowsByDate = Object.fromEntries(currentRows.map((row) => [row.date, row]))
         const nextRowsByDate = Object.fromEntries(nextRows.map((row) => [row.date, row]))
@@ -382,13 +467,33 @@ export function WeekView() {
           const current = currentRowsByDate[date]
           const existingNext = nextRowsByDate[nextDate]
           if (current) {
+            const nextPlannedDayId = existingNext?.id ?? crypto.randomUUID()
             await db.plannedDays.put({
-              id: existingNext?.id ?? crypto.randomUUID(),
+              id: nextPlannedDayId,
               date: nextDate,
               dayTemplateId: current.dayTemplateId,
             })
+            // Même instanciation que l'assignation directe (Story 6.2, AD-9) :
+            // la duplication de semaine est un des 3 points d'écriture de
+            // `plannedDays` où une Routine attachée doit se replanifier.
+            await instantiateRoutineClones(current.dayTemplateId, nextPlannedDayId)
           } else if (existingNext) {
-            await db.plannedDays.delete(existingNext.id)
+            // Archivé plutôt que supprimé : une tâche déjà terminée qui
+            // référence ce `plannedDay` garde sa référence intacte. Les
+            // tâches non terminées reviennent au Dépôt — corrige l'orphelin
+            // `plannedDayId` pré-existant (action item Epic 3, absorbé ici
+            // avec le reste du soft delete de la Story 6.1).
+            await db.plannedDays.update(existingNext.id, { archived: true })
+            await db.tasks
+              .where('plannedDayId')
+              .equals(existingNext.id)
+              .and((task) => task.status !== 'completed' && !task.sourceRoutineId)
+              // Un clone de Routine (Story 6.2, `sourceRoutineId` défini) n'est
+              // jamais renvoyé au Dépôt par ce mécanisme, au même titre que
+              // `cycleJump.js` et `performArchiveDayTemplate`
+              // (ConfigurationView.jsx) : les 3 seuls mécanismes existants qui
+              // renvoient une tâche au Dépôt ou la déplacent l'excluent tous.
+              .modify({ plannedDayId: UNASSIGNED_PLANNED_DAY_ID, timeBlockId: null })
           }
         }
       })
@@ -449,8 +554,12 @@ export function WeekView() {
   // fait planter le gestionnaire de clic.
   const openDepot = () => {
     if (depotDialogRef.current && !depotDialogRef.current.open) depotDialogRef.current.showModal()
+    setIsDepotOpen(true)
   }
-  const closeDepot = () => depotDialogRef.current?.close()
+  const closeDepot = () => {
+    depotDialogRef.current?.close()
+    setIsDepotOpen(false)
+  }
 
   // Si le tiroir mobile est ouvert et que la fenêtre franchit le seuil desktop
   // (rotation, redimensionnement), le <dialog> resterait ouvert par-dessus le
@@ -462,7 +571,10 @@ export function WeekView() {
   // avec le tiroir encore visible (header seul, contenu déjà démonté) avant de
   // le fermer au tick suivant.
   useLayoutEffect(() => {
-    if (isDesktopDepot && depotDialogRef.current?.open) depotDialogRef.current.close()
+    if (isDesktopDepot && depotDialogRef.current?.open) {
+      depotDialogRef.current.close()
+      setIsDepotOpen(false)
+    }
   }, [isDesktopDepot])
 
   const isLoading =
@@ -473,6 +585,12 @@ export function WeekView() {
     categories === undefined ||
     plannedTasks === undefined
 
+  // Résolution de référence (nom d'un modèle déjà assigné à un jour) : ne
+  // filtre PAS les modèles archivés. Un `plannedDay` non archivé ne pointe
+  // jamais vers un `dayTemplateId` archivé (les deux s'archivent ensemble,
+  // atomiquement, dans `performArchiveDayTemplate` — ConfigurationView.jsx),
+  // et l'affichage d'une semaine passée doit continuer à résoudre le nom
+  // même après archivage.
   const dayTemplatesById = (dayTemplates ?? []).reduce((acc, template) => {
     acc[template.id] = template
     return acc
@@ -481,11 +599,19 @@ export function WeekView() {
     acc[category.id] = category
     return acc
   }, {})
-  const plannedDaysByDate = (plannedDays ?? []).reduce((acc, plannedDay) => {
+  // Sélection ("pick-list") : les modèles archivés ne doivent plus pouvoir
+  // être choisis pour une nouvelle assignation.
+  const activeDayTemplates = (dayTemplates ?? []).filter((template) => !template.archived)
+  // Un `plannedDay` archivé doit s'afficher comme non planifié — c'est
+  // exactement le rôle qu'il jouait avant le soft delete, quand la ligne
+  // était supprimée plutôt qu'archivée (Story 6.1).
+  const activePlannedDays = (plannedDays ?? []).filter((plannedDay) => !plannedDay.archived)
+  const activeNextWeekPlannedDays = (nextWeekPlannedDays ?? []).filter((plannedDay) => !plannedDay.archived)
+  const plannedDaysByDate = activePlannedDays.reduce((acc, plannedDay) => {
     acc[plannedDay.date] = plannedDay
     return acc
   }, {})
-  const nextWeekPlannedDaysByDate = (nextWeekPlannedDays ?? []).reduce((acc, plannedDay) => {
+  const nextWeekPlannedDaysByDate = activeNextWeekPlannedDays.reduce((acc, plannedDay) => {
     acc[plannedDay.date] = plannedDay
     return acc
   }, {})
@@ -496,7 +622,7 @@ export function WeekView() {
     return acc
   }, {})
 
-  const hasAnyPlannedDay = (plannedDays ?? []).length > 0
+  const hasAnyPlannedDay = activePlannedDays.length > 0
 
   // Alternative accessible au glisser-déposer (clavier/lecteur d'écran) :
   // toutes les plages de la semaine affichée, tous jours confondus. Inclut
@@ -509,7 +635,7 @@ export function WeekView() {
     if (!plannedDay) return []
     const dayLabel = formatDayLabel(date)
     const blockOptions = [...(timeBlocks ?? [])]
-      .filter((block) => block.dayTemplateId === plannedDay.dayTemplateId)
+      .filter((block) => block.dayTemplateId === plannedDay.dayTemplateId && !block.archived)
       .sort(sortByStartTime)
       .map((block) => ({
         id: dropKeyFor(plannedDay.id, block.id),
@@ -521,9 +647,12 @@ export function WeekView() {
   // Un <dialog> ouvert via showModal() vit dans le top layer natif : rien de
   // ce qui est rendu en dehors de lui ne peut apparaître visuellement
   // au-dessus (même avec z-index), donc l'erreur doit être rendue DANS le
-  // tiroir quand il est actif, sinon elle reste invisible derrière le fond
-  // occultant. Une seule instance à la fois (miroir du ternaire de depotList
-  // ci-dessous) pour ne pas annoncer l'alerte deux fois aux lecteurs d'écran.
+  // tiroir quand il est actif (`isDepotOpen`), sinon elle reste invisible
+  // derrière le fond occultant. Hors de ce cas (tiroir fermé, ou desktop où
+  // il n'existe pas), elle reste dans le flux principal : depuis la Story
+  // 6.1, une tâche « Jour entier » de la grille peut déclencher assignTask/
+  // unassignTask sans jamais passer par le tiroir. Une seule instance à la
+  // fois pour ne pas annoncer l'alerte deux fois aux lecteurs d'écran.
   // La `key` force le remontage du nœud à chaque nouvelle erreur, y compris
   // quand le libellé est identique au précédent : c'est l'insertion du nœud
   // role="alert" qui déclenche l'annonce vocale. Elle est portée par le seul
@@ -631,7 +760,7 @@ export function WeekView() {
         </div>
       </div>
 
-      {isDesktopDepot && errorBanner}
+      {!isDepotOpen && errorBanner}
 
       {planError && (
         <div className="week-view__plan-error" role="alert" key={planError.key}>
@@ -659,7 +788,7 @@ export function WeekView() {
               const template = plannedDay ? dayTemplatesById[plannedDay.dayTemplateId] : null
               const dayBlocks = plannedDay
                 ? [...timeBlocks]
-                    .filter((block) => block.dayTemplateId === plannedDay.dayTemplateId)
+                    .filter((block) => block.dayTemplateId === plannedDay.dayTemplateId && !block.archived)
                     .sort(sortByStartTime)
                 : []
               const dayTasks = plannedDay ? (tasksByPlannedDayId[plannedDay.id] ?? []) : []
@@ -723,10 +852,22 @@ export function WeekView() {
                       {orphanTasks.length > 0 && (
                         <div className="week-view__day-orphaned">
                           <p className="week-view__day-orphaned-heading">Tâches sans plage horaire</p>
-                          <ul className="week-view__block-tasks">
-                            {orphanTasks.map((task) => (
-                              <TaskListItem key={task.id} task={task} />
-                            ))}
+                          <ul className="week-view__day-orphaned-tasks">
+                            {orphanTasks.map((task) => {
+                              const isPending = pendingTaskIds.has(task.id)
+                              return (
+                                <TaskCard
+                                  key={task.id}
+                                  task={task}
+                                  categoriesMap={categoriesById}
+                                  onUnassign={unassignTask}
+                                  assignOptions={assignOptions}
+                                  onAssign={assignTask}
+                                  disabled={isPending}
+                                  busy={isPending}
+                                />
+                              )
+                            })}
                           </ul>
                         </div>
                       )}
@@ -747,7 +888,7 @@ export function WeekView() {
                         }
                       >
                         <option value="">Choisir…</option>
-                        {(dayTemplates ?? []).map((dayTemplate) => (
+                        {activeDayTemplates.map((dayTemplate) => (
                           <option key={dayTemplate.id} value={dayTemplate.id}>
                             {dayTemplate.name}
                           </option>
@@ -784,7 +925,16 @@ export function WeekView() {
         Ouvrir le Dépôt{sortedInboxTasks.length > 0 ? ` (${sortedInboxTasks.length})` : ''}
       </button>
 
-      <dialog ref={depotDialogRef} className="week-view__depot-dialog" aria-label="Dépôt">
+      <dialog
+        ref={depotDialogRef}
+        className="week-view__depot-dialog"
+        aria-label="Dépôt"
+        // Seule voie de fermeture non couverte par `closeDepot` (Échap, entre
+        // autres) : sans ce filet, `isDepotOpen` resterait bloqué à `true` et la
+        // bannière d'erreur resterait piégée dans un tiroir désormais fermé et
+        // invisible.
+        onClose={() => setIsDepotOpen(false)}
+      >
         <div className="week-view__depot-dialog-header">
           <h3 className="week-view__depot-heading" ref={depotHeadingRef} tabIndex={-1}>
             Dépôt
@@ -798,7 +948,7 @@ export function WeekView() {
             <X size={20} aria-hidden="true" />
           </button>
         </div>
-        {!isDesktopDepot && errorBanner}
+        {isDepotOpen && errorBanner}
         {!isDesktopDepot && depotList}
       </dialog>
 

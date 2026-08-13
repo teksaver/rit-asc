@@ -13,7 +13,13 @@ export function suggestTasksForBlock(tasks, block) {
   if (!block) return []
 
   return tasks
-    .filter((task) => task.status !== 'completed' && !task.timeBlockId)
+    // `isRoutine` exclu (Story 6.2, AD-9) : une Routine séjourne par conception
+    // au Dépôt avec `status:'inbox'` et sans `timeBlockId`, donc elle passait
+    // tous les critères ci-dessous — mais elle ne quitte JAMAIS le Dépôt. La
+    // proposer dans « Que pourrais-je faire ? » ne pouvait mener qu'au refus
+    // d'assignation, la seule issue possible. Elle se planifie en l'attachant à
+    // une Plage Horaire d'une Journée Type, pas en l'affectant à une plage.
+    .filter((task) => task.status !== 'completed' && !task.timeBlockId && !task.isRoutine)
     .filter((task) => !block.categoryId || task.categoryId === block.categoryId)
     .sort((a, b) => {
       const priorityDiff = getPriorityRank(a.priority) - getPriorityRank(b.priority)

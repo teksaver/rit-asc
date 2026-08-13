@@ -26,7 +26,14 @@ async function makePlannedDay({ date, dayTemplateId }) {
   return id
 }
 
-async function makeTask({ priority, categoryId, plannedDayId, timeBlockId = null, status = 'inbox' }) {
+async function makeTask({
+  priority,
+  categoryId,
+  plannedDayId,
+  timeBlockId = null,
+  status = 'inbox',
+  sourceRoutineId,
+}) {
   const id = crypto.randomUUID()
   await db.tasks.add({
     id,
@@ -37,6 +44,7 @@ async function makeTask({ priority, categoryId, plannedDayId, timeBlockId = null
     categoryId,
     plannedDayId,
     timeBlockId,
+    ...(sourceRoutineId ? { sourceRoutineId } : {}),
   })
   return id
 }
@@ -181,6 +189,29 @@ describe('executeCycleJump', () => {
     expect(task.timeBlockId).toBe(timeBlockId)
   })
 
+  it("ignore un clone de Routine (sourceRoutineId défini) même non coché et en retard (Story 6.2, décision produit du 2026-08-12)", async () => {
+    const categoryId = await makeCategory()
+    const dayTemplateId = await makeDayTemplate()
+    const timeBlockId = await makeTimeBlock({ dayTemplateId, categoryId })
+    const pastPlannedDayId = await makePlannedDay({ date: '2026-07-05', dayTemplateId })
+    await makePlannedDay({ date: '2026-07-07', dayTemplateId })
+    const taskId = await makeTask({
+      priority: 'should',
+      categoryId,
+      plannedDayId: pastPlannedDayId,
+      timeBlockId,
+      sourceRoutineId: crypto.randomUUID(),
+    })
+
+    await executeCycleJump(db, '2026-07-06')
+
+    // Reste sur place, à son emplacement d'origine : ni déplacé vers la plage
+    // future correspondante, ni renvoyé au Dépôt.
+    const task = await db.tasks.get(taskId)
+    expect(task.plannedDayId).toBe(pastPlannedDayId)
+    expect(task.timeBlockId).toBe(timeBlockId)
+  })
+
   it('ne fait rien et ne lève aucune erreur en l’absence de tâches en retard', async () => {
     await expect(executeCycleJump(db, '2026-07-06')).resolves.toBeUndefined()
   })
@@ -202,6 +233,58 @@ describe('executeCycleJump', () => {
 
     const task = await db.tasks.get(taskId)
     expect(task.plannedDayId).toBe(futurePlannedDayId)
+    expect(task.timeBlockId).toBe(timeBlockId)
+  })
+
+  it("n'utilise jamais une plage horaire archivée comme cible de repositionnement (Story 6.1, soft delete)", async () => {
+    const categoryId = await makeCategory()
+    const dayTemplateId = await makeDayTemplate()
+    // Seule plage de la catégorie sur le jour futur, mais archivée : ne doit
+    // plus être proposée, même si elle correspond exactement à la catégorie.
+    await db.timeBlocks.add({
+      id: crypto.randomUUID(),
+      dayTemplateId,
+      categoryId,
+      startTime: '09:00',
+      endTime: '12:00',
+      archived: true,
+    })
+    const pastPlannedDayId = await makePlannedDay({ date: '2026-07-05', dayTemplateId })
+    await makePlannedDay({ date: '2026-07-07', dayTemplateId })
+    const taskId = await makeTask({
+      priority: 'should',
+      categoryId,
+      plannedDayId: pastPlannedDayId,
+      timeBlockId: null,
+    })
+
+    await executeCycleJump(db, '2026-07-06')
+
+    const task = await db.tasks.get(taskId)
+    expect(task.plannedDayId).toBe(UNASSIGNED_PLANNED_DAY_ID)
+    expect(task.timeBlockId).toBeNull()
+  })
+
+  it("n'utilise jamais un plannedDay archivé comme cible de repositionnement (Story 6.1, soft delete)", async () => {
+    const categoryId = await makeCategory()
+    const dayTemplateId = await makeDayTemplate()
+    const timeBlockId = await makeTimeBlock({ dayTemplateId, categoryId })
+    const pastPlannedDayId = await makePlannedDay({ date: '2026-07-05', dayTemplateId })
+    // Journée la plus proche chronologiquement, mais archivée : doit être
+    // ignorée au profit de la suivante, plus tardive, qui reste valide.
+    await db.plannedDays.add({ id: crypto.randomUUID(), date: '2026-07-07', dayTemplateId, archived: true })
+    const laterPlannedDayId = await makePlannedDay({ date: '2026-07-09', dayTemplateId })
+    const taskId = await makeTask({
+      priority: 'should',
+      categoryId,
+      plannedDayId: pastPlannedDayId,
+      timeBlockId,
+    })
+
+    await executeCycleJump(db, '2026-07-06')
+
+    const task = await db.tasks.get(taskId)
+    expect(task.plannedDayId).toBe(laterPlannedDayId)
     expect(task.timeBlockId).toBe(timeBlockId)
   })
 

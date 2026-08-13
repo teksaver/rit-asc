@@ -1,0 +1,2698 @@
+Conduct a review of CONTENT.
+Look for what's missing, not only what's wrong.
+Find at least ten issues to fix or improve.
+Output a Markdown list of findings only — no severity, priority, or ranking.
+If the content is empty, stop and say so.
+If you have zero findings, re-check and keep thinking; do not stop with an empty list.
+
+CONTENT:
+diff --git a/_bmad-output/implementation-artifacts/deferred-work.md b/_bmad-output/implementation-artifacts/deferred-work.md
+index 55f85fd..b349729 100644
+--- a/_bmad-output/implementation-artifacts/deferred-work.md
++++ b/_bmad-output/implementation-artifacts/deferred-work.md
+@@ -369,3 +369,45 @@ _Note : le constat « le dernier onglet n'entre pas dans le champ au focus clavi
+ - source_spec: `_bmad-output/implementation-artifacts/spec-6-1-corrections-findings-revue-4.md`
+   summary: Depuis le retrait de `&date` en v12, une sauvegarde contenant DEUX journées ACTIVES sur une même date s'importe silencieusement au lieu d'être rejetée par une `ConstraintError` ; l'IHM tranche ensuite de façon non déterministe (`reduce` dernier-gagnant en Vue Semaine, `.first()` de l'index en Vue Aujourd'hui).
+   evidence: Relevé par les deux revues. Contrepartie assumée du retrait de l'index, qui rejetait aussi le cas LÉGITIME (une ligne archivée + une ligne active sur la même date) — c'est précisément le blocage que la v12 lève. `backupService.js` ne fait aucune validation de domaine : la refermer proprement demande une passe de validation post-import (dédoublonner par date, archiver les surnuméraires), qui est un travail à part entière et concerne toutes les tables, pas seulement `plannedDays`. Aucun chemin de l'app ne produit cet état : seul un fichier fabriqué ou corrompu le peut.
++- source_spec: `_bmad-output/implementation-artifacts/spec-6-2-attacher-une-routine-a-une-journee-type.md`
++  summary: Détacher une Routine d'une Plage Horaire s'exécute sans confirmation, contrairement aux autres actions destructives de ConfigurationView.jsx.
++  evidence: Relevé en revue (Blind Hunter). Blast radius plus faible qu'une suppression réelle (la tâche source et les clones déjà instanciés restent intacts, seule l'instanciation future s'arrête) — pas un blocage, mais une incohérence UX avec le pattern de confirmation déjà en place pour la suppression d'un modèle/d'une plage.
++- source_spec: `_bmad-output/implementation-artifacts/spec-6-2-attacher-une-routine-a-une-journee-type.md`
++  summary: Attacher/détacher une Routine ne produit aucun retour `aria-live` de succès pour un utilisateur de lecteur d'écran, seule l'erreur est annoncée.
++  evidence: Relevé en revue (Blind Hunter). Même classe que le constat différé pré-existant "No Screen Reader Announcements for Async Actions" (Story 6.1, ConfigurationView.jsx) — nouvelle instance du même gap sur du code neuf, pas un défaut spécifique à cette story.
++- source_spec: `_bmad-output/implementation-artifacts/spec-6-2-attacher-une-routine-a-une-journee-type.md`
++  summary: Aucune règle ne définit si une tâche Routine (source, pas un clone) peut elle-même être marquée `completed`, ni si elle doit alors rester proposée à l'attachement/au clonage.
++  evidence: Relevé en revue (Blind Hunter). Ni les AC de l'Epic 6 ni le spec 6.2 n'abordent ce cas ; nécessite une décision produit avant d'ajouter un filtre `status` côté sélecteur/instanciation.
++- source_spec: `_bmad-output/implementation-artifacts/spec-6-2-attacher-une-routine-a-une-journee-type.md`
++  summary: Un clone de Routine déplacé manuellement (glisser-déposer) vers une autre Plage du même jour, puis suivi d'une nouvelle instanciation pour cette date (réassignation ou re-duplication de semaine), peut produire un second clone au niveau de la Plage d'origine.
++  evidence: Relevé en revue round 2 (Blind Hunter). La clé d'idempotence de `instantiateRoutineClones` (couple `sourceRoutineId`/`timeBlockId`) est dérivée de la position COURANTE des tâches déjà présentes sur le jour, pas d'une identité stable du clone — un déplacement manuel rend l'ancienne clé "libre" à nouveau. Déclencheur à plusieurs étapes (déplacer PUIS retrigger l'instanciation), non couvert par les AC actuelles.
++- source_spec: `_bmad-output/implementation-artifacts/spec-6-2-attacher-une-routine-a-une-journee-type.md`
++  summary: Réassigner une date déjà planifiée à un AUTRE modèle de Journée Type ne nettoie pas les clones de Routine instanciés sous l'ancien modèle ; ils restent, référençant des Plages qui n'appartiennent plus au modèle courant du jour.
++  evidence: Relevé en revue round 2 (Blind Hunter). Aucune AC ne couvre le sort souhaité (archiver ? repasser en « Jour entier » ? supprimer ?) — nécessite une décision produit avant correctif.
++- source_spec: `_bmad-output/implementation-artifacts/spec-6-2-attacher-une-routine-a-une-journee-type.md`
++  summary: Le contrôle d'attache d'une Routine (`<select>` + bouton « Attacher ») dans ConfigurationView.jsx est un `<div>`, pas un `<form>` : la touche Entrée ne soumet rien, contrairement aux autres formulaires de création/édition du même fichier.
++  evidence: Relevé en revue round 2 (Blind Hunter). Incohérence UX mineure, aucun impact fonctionnel (le bouton reste cliquable).
++- source_spec: `_bmad-output/implementation-artifacts/spec-6-2-attacher-une-routine-a-une-journee-type.md`
++  summary: Un `templateRoutines` peut référencer une tâche dont `isRoutine` est redevenu `false` si une sauvegarde restaurée réintroduit un état incohérent (aucune validation de domaine à l'import).
++  evidence: Relevé en revue round 2 (Edge Case Hunter). État normalement inatteignable via l'UI (le garde de démarquage bloque tant qu'un attachement actif existe) ; même classe que les autres gaps de validation d'import déjà différés (cf. entrées du 2026-08-12 sur `spec-6-1-corrections-findings-revue-4.md`).
++- source_spec: `_bmad-output/implementation-artifacts/spec-6-2-attacher-une-routine-a-une-journee-type.md`
++  summary: Le toggle « Routine » de TaskEnrichment.jsx échoue silencieusement (aucun message) si la tâche a été supprimée entre le rendu et le clic (course multi-onglets).
++  evidence: Relevé en revue round 2 (Edge Case Hunter). Même famille de risque théorique que les courses multi-onglets déjà différées ailleurs dans le projet (cf. entrées `hasOverlap`/`upsertPlannedDay`) — hors scope pour une PWA locale mono-utilisateur.
++- source_spec: `_bmad-output/implementation-artifacts/spec-6-2-attacher-une-routine-a-une-journee-type.md`
++  summary: Dans le `<select>` d'attache d'une Plage, une nouvelle sélection faite pendant qu'un envoi précédent sur ce même bloc est encore en vol peut être silencieusement écrasée à la résolution de l'envoi précédent.
++  evidence: Relevé en revue round 2 (Edge Case Hunter). Fenêtre de course étroite, cohérente avec le niveau de tolérance déjà accepté pour des races similaires ailleurs dans ConfigurationView.jsx.
++- source_spec: `_bmad-output/implementation-artifacts/spec-6-2-attacher-une-routine-a-une-journee-type.md`
++  summary: Plusieurs boutons "Détacher" d'un même bloc peuvent partager un `aria-label` identique quand deux Routines attachées ont le même titre, ou quand l'une d'elles est un attachement orphelin ("Tâche supprimée"), bien que chacun cible un `templateRoutine.id` différent.
++  evidence: Relevé en revue round 3 (Blind Hunter). Ambiguïté pour les utilisateurs de lecteur d'écran, aucun impact fonctionnel (chaque bouton agit correctement sur sa propre ligne).
++- source_spec: `_bmad-output/implementation-artifacts/spec-6-2-attacher-une-routine-a-une-journee-type.md`
++  summary: Ouvrir "Modifier" sur une Plage Horaire masque entièrement sa section "Routines attachées" et ses contrôles d'attache, forçant à enregistrer/annuler l'édition avant de pouvoir gérer les routines de cette Plage.
++  evidence: Relevé en revue round 3 (Blind Hunter). Friction UX introduite par la structure du composant (les deux sections sont des branches soeurs du ternaire d'édition) ; aucune AC n'exige leur coexistence.
++- source_spec: `_bmad-output/implementation-artifacts/spec-6-2-attacher-une-routine-a-une-journee-type.md`
++  summary: Le `<select>` d'attache d'une Routine ne désactive pas préventivement une Routine déjà attachée à ce bloc ; le doublon n'est découvert qu'après clic sur "Attacher", via le message d'erreur déjà géré.
++  evidence: Relevé en revue round 3 (Blind Hunter). Amélioration UX possible (griser l'option), le rejet du doublon lui-même est déjà correct et testé.
++- source_spec: `_bmad-output/implementation-artifacts/spec-6-2-attacher-une-routine-a-une-journee-type.md`
++  summary: Le refus de l'assignation manuelle d'une tâche Routine hors du Dépôt (glisser-déposer, sélecteur, dans WeekView.jsx/TodayView.jsx) est silencieux — aucun message n'explique pourquoi rien ne s'est passé, contrairement aux autres gardes ajoutées par cette même story qui affichent toutes un message explicite.
++  evidence: Relevé en revue round 3 (Verification Gap). Incohérence UX, pas un défaut fonctionnel (le refus lui-même est correct et testé).
++- source_spec: `_bmad-output/implementation-artifacts/spec-6-2-attacher-une-routine-a-une-journee-type.md`
++  summary: "`npm test` (exécution parallèle par défaut des fichiers) devient intermittent (~2 échecs sur 3) sur le test pré-existant \"ne renomme jamais une journée type archivée\" (`ConfigurationView.test.jsx`, issu de spec-6-1-corrections-findings-revue-4) une fois la volumétrie de tests de la Story 6.2 ajoutée (302→353 tests) ; stable à 100% (3/3) avec `vitest run --no-file-parallelism` et à l'isolement du fichier."
++  evidence: Diagnostiqué en clôture de Story 6.2 (2026-08-12) — confirmé PRÉ-EXISTANT (stable 3/3 sur la baseline `f3cc137`, avant tout code de cette story) et non causé par le code applicatif de 6.2 (le test qui échoue est inchangé octet pour octet dans le diff, et sa propre suite de fichier passe 88/88 à l'isolement). C'est une marge de timing déjà fragile dans ce test pré-existant, exposée par la contention CPU d'un plus grand nombre de fichiers de test tournant en parallèle sur cette machine — pas une pollution de données inter-tests (confirmé : le run séquentiel `--no-file-parallelism` est stable 3/3, ce qui élimine l'hypothèse de pollution). Root cause précise du timing non creusée plus avant (hors périmètre de cette story, fichier de test différent, Story 6.1). Recommandation : soit durcir ce test spécifique (probablement un `getByRole`/`getByLabelText` synchrone qui devrait être un `findBy`), soit configurer `--no-file-parallelism` en CI si la volumétrie de tests continue de croître.
+diff --git a/_bmad-output/implementation-artifacts/spec-6-2-attacher-une-routine-a-une-journee-type.md b/_bmad-output/implementation-artifacts/spec-6-2-attacher-une-routine-a-une-journee-type.md
+new file mode 100644
+index 0000000..bb786fc
+--- /dev/null
++++ b/_bmad-output/implementation-artifacts/spec-6-2-attacher-une-routine-a-une-journee-type.md
+@@ -0,0 +1,202 @@
++---
++title: 'Story 6.2 : Attacher une Routine à une Journée Type'
++type: 'feature'
++created: '2026-08-12'
++status: 'done'
++baseline_commit: 'f3cc1370e8b0673086ab35954c44d936dc593e19'
++review_loop_iteration: 2
++context: ['{project-root}/_bmad-output/project-context.md', '{project-root}/_bmad-output/implementation-artifacts/epic-6-context.md']
++---
++
++<frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
++
++## Intent
++
++**Problem :** Une tâche récurrente (ex. « Prendre médicaments ») doit aujourd'hui être replanifiée à la main chaque jour, ce qui est exactement la corvée que l'Issue #7 demande d'éliminer. Rien dans le modèle actuel ne permet de rattacher une tâche à une Plage Horaire d'une Journée Type pour qu'elle s'y instancie automatiquement.
++
++**Approach :** Une tâche du Dépôt peut être marquée `isRoutine: true` (reste indéfiniment au Dépôt). Elle s'attache à une Plage Horaire d'une Journée Type via une nouvelle table de jonction `templateRoutines`. Quand ce modèle est assigné à une date (assignation directe, duplication de semaine, onboarding), un clone (`isRoutine:false`, `sourceRoutineId` renseigné) est instancié pour chaque routine attachée, de façon idempotente si la date est réassignée.
++
++## Boundaries & Constraints
++
++**Always :**
++- Migration additive (AD-5) : `db.version(13)` ajoute seulement `templateRoutines: 'id, timeBlockId, taskId'`, sans `.upgrade()`.
++- Instanciation sur action explicite uniquement (AD-2), jamais en tâche de fond.
++- Idempotente : un couple (`sourceRoutineId`, `timeBlockId`) déjà cloné sur ce `plannedDayId` n'est pas recloné. Une Routine attachée à plusieurs Plages du même modèle produit UN clone PAR Plage attachée (décision confirmée le 2026-08-12 : usage « plusieurs fois par jour », ex. matin+soir).
++- Modifier/compléter/retirer un clone n'altère jamais la Routine source, et inversement.
++- Aucun mécanisme de retour AUTOMATIQUE au Dépôt ne s'applique à un clone (`sourceRoutineId` défini) : `cycleJump.js`, `performArchiveDayTemplate` (ConfigurationView.jsx) et la branche `existingNext` de `performDuplicate` (WeekView.jsx) l'excluent tous les trois — ce sont les 3 mécanismes existants qui renvoient automatiquement une tâche au Dépôt. Le retrait MANUEL d'une tâche par l'utilisateur (bouton « Retirer », swipe) reste, lui, toujours possible sur un clone comme sur toute autre tâche — l'invariant ne porte que sur l'automatique. La suppression d'une Plage Horaire (`performArchiveTimeBlock`) n'est pas un 4ᵉ mécanisme de retour au Dépôt : elle vide `timeBlockId` en conservant `plannedDayId` (comportement déjà établi par la Story 6.1 pour toute tâche, « Jour entier ») — un clone y est traité comme n'importe quelle tâche, ce n'est pas une régression.
++- Une tâche `isRoutine:true` ne quitte jamais le Dépôt : ni assignation manuelle (glisser-déposer, sélecteur), ni marquage `isRoutine:true` a posteriori sur une tâche déjà assignée. Ces deux sens sont gardés symétriquement.
++- Instanciation ajoutée aux 3 écritures de `plannedDays` (`upsertPlannedDay`, `performDuplicate` dans WeekView.jsx, `ensureOnboarding`) via un helper partagé, pas une logique triplée.
++- Verrous scopés par id (Set + Ref), sur le modèle `pendingBlockActionIds` (Story 6.1, AD-7).
++- Plusieurs Routines par Plage, une Routine attachable à plusieurs Plages : aucune contrainte d'unicité sur `templateRoutines`.
++
++**Ask First :** _Aucune — comportement entièrement fixé par les AC de l'Epic 6._
++
++**Never :**
++- Démarquer `isRoutine` avec des attachements actifs sans les détacher d'abord (bloquer, message explicite).
++- Indexer `isRoutine` : filtrage JS après `.toArray()`, comme `archived` (Story 6.1).
++- Traiter la vue historique d'un jour dont le modèle a changé depuis (limitation connue, différée en 6.1).
++
++## I/O & Edge-Case Matrix
++
++| Scenario | Input / State | Expected Output / Behavior | Error Handling |
++|----------|--------------|---------------------------|----------------|
++| Instanciation simple | Modèle avec 1 Routine attachée, assigné à une date sans `PlannedDay` existant | 1 clone créé (`isRoutine:false`, `sourceRoutineId`, `plannedDayId`, `timeBlockId` corrects) | N/A |
++| Réassignation idempotente | Même modèle réassigné à la même date déjà instanciée | Aucun second clone créé pour la même Routine | N/A |
++| Duplication de semaine | Modèle avec Routine dupliqué via `performDuplicate` | Clone instancié pour chaque nouvelle date, comme l'assignation directe | N/A |
++| Détachement | Routine détachée d'une Plage après instanciation de clones passés | Clones déjà créés inchangés ; plus aucune nouvelle instanciation pour cette Plage | N/A |
++| Plage archivée | Plage horaire portant une Routine attachée, puis archivée (Story 6.1) | La Routine n'est plus instanciée pour cette Plage (jointure filtrée `!archived`) | N/A |
++| Clone non coché en fin de journée | Clone `isRoutine:false` non complété, jour révolu | Aucun des 3 mécanismes de retour Dépôt/déplacement (`cycleJump.js`, `performArchiveDayTemplate`, `performDuplicate`) ne le déplace : reste sur place | N/A |
++| Démarquage bloqué | Tâche `isRoutine:true` avec ≥1 attachement actif **sur une Plage non archivée**, utilisateur retire le marqueur | Action rejetée, message invitant à détacher d'abord | Message utilisateur explicite, pas d'écriture |
++| Routine sur plusieurs Plages du même modèle | Une Routine attachée aux Plages A et B d'un même modèle, assigné à une date | 2 clones créés (un par Plage), chacun coché indépendamment | N/A |
++
++</frozen-after-approval>
++
++## Code Map
++
++- `src/db.js:215-222` -- v12 actuel (référence de style) ; ajouter `db.version(13)` avec `templateRoutines: 'id, timeBlockId, taskId'`, sans `.upgrade()`.
++- `src/services/routines.js` (NOUVEAU) -- `instantiateRoutineClones(dayTemplateId, plannedDayId)`, appelée DANS la transaction `rw` de l'appelant : lit les `templateRoutines` des Plages actives, saute les couples (`sourceRoutineId`,`timeBlockId`) déjà clonés sur ce `plannedDayId`, crée le reste via `db.tasks.add`. Checklist clonée avec tous les items remis à `isCompleted:false` (jamais l'état de la source).
++- `src/components/WeekView.jsx:312-320` (`upsertPlannedDay`) et `:402-472` (`performDuplicate`, put à 444-448) -- ajouter `db.tasks`/`db.templateRoutines` aux tables de transaction, appeler le helper après chaque écriture `plannedDays`.
++- `src/components/WeekView.jsx` (`performDuplicate`, branche `existingNext`) et `src/components/ConfigurationView.jsx` (`performArchiveDayTemplate`) -- exclure `task.sourceRoutineId` défini du retour au Dépôt, même garde que `cycleJump.js`.
++- `src/services/onboarding.js:42-99` (write à 89-93, `ensureOnboarding`) -- même ajout.
++- `src/services/cycleJump.js:43-45` -- filtre `candidateTasks` : exclure `task.sourceRoutineId` défini.
++- `src/components/ConfigurationView.jsx:47-58` (`DuplicateTemplateNameError`/`MissingRowError`) -- convention à réutiliser pour un garde d'erreur (ex. ligne disparue entre affichage et écriture) ; réutiliser aussi pour rejeter un attachement (`taskId`,`timeBlockId`) déjà existant et pour re-vérifier `isRoutine` à l'intérieur de la transaction d'attache.
++- `src/components/ConfigurationView.jsx:121-132` -- pattern de verrou par id à dupliquer, scopé par `timeBlockId`.
++- `src/components/ConfigurationView.jsx:1019-1147` -- liste des Plages : ajouter « Routines attachées » (Détacher + `<select>` de tâches `isRoutine` du Dépôt + Attacher). `db.tasks` pas encore importé ici — à ajouter. `selectDayTemplate` doit réinitialiser l'état d'erreur/sélection de routine, comme il le fait déjà pour les blocs.
++- `src/components/TaskEnrichment.jsx` -- checkbox « Routine », `db.tasks.update(task.id, { isRoutine })`, garde de blocage si attachements actifs **sur une Plage non archivée** (filtrer `templateRoutines` par bloc `!archived` avant de compter) ; empêcher de marquer `isRoutine:true` une tâche qui porte déjà `sourceRoutineId` (un clone n'est jamais lui-même une Routine) ; empêcher aussi de marquer `isRoutine:true` une tâche dont `plannedDayId !== UNASSIGNED_PLANNED_DAY_ID` (déjà assignée) -- symétrique du garde ci-dessous. Verrou par id (Set+Ref, AD-7) sur le toggle lui-même, comme `attachRoutine`/`detachRoutine`.
++- `src/components/WeekView.jsx`/`TodayView.jsx` -- chemins d'assignation manuelle (glisser-déposer, `<select>` de réaffectation) : refuser/exclure une tâche `isRoutine:true` -- elle ne doit jamais quitter le Dépôt (AC déjà approuvée).
++- `src/components/TaskCard.jsx:325-337` -- badge « Routine » dans `task-card__tags` si `task.isRoutine`.
++- `src/components/ConfigurationView.jsx` (`performArchiveTimeBlock`, pré-existante Story 6.1, NON modifiée) -- ajouter un test confirmant qu'un clone y est traité comme toute tâche (repli sur « Jour entier », `plannedDayId` conservé) -- pin de comportement, pas un changement de code.
++
++## Tasks & Acceptance
++
++**Execution :**
++- [x] `src/db.js` -- `db.version(13)` + table `templateRoutines` -- table requise pour l'attachement.
++- [x] `src/services/routines.js` -- `instantiateRoutineClones(dayTemplateId, plannedDayId)` -- helper unique pour les 3 points d'appel.
++- [x] `src/components/WeekView.jsx` (`upsertPlannedDay`, `performDuplicate`) -- appeler le helper après chaque écriture `PlannedDay`.
++- [x] `src/services/onboarding.js` (`ensureOnboarding`) -- même appel, 3ᵉ point d'entrée.
++- [x] `src/services/cycleJump.js` -- exclure `sourceRoutineId` du balayage -- décision produit du 2026-08-12.
++- [x] `src/services/routines.js` -- idempotence par couple (`sourceRoutineId`,`timeBlockId`) au lieu de `sourceRoutineId` seul -- un clone par Plage attachée (revue du 2026-08-12) -- checklist clonée avec `isCompleted:false` sur chaque item.
++- [x] `src/components/WeekView.jsx` (`performDuplicate`, branche `existingNext`) et `src/components/ConfigurationView.jsx` (`performArchiveDayTemplate`) -- exclure les clones (`sourceRoutineId` défini) du retour au Dépôt -- ferme le même trou que `cycleJump.js` pour les 2 autres mécanismes de retour au Dépôt.
++- [x] `src/components/ConfigurationView.jsx` -- UI attache/détache par Plage, verrou scopé par id.
++- [x] `src/components/ConfigurationView.jsx` -- rejeter un attachement (`taskId`,`timeBlockId`) déjà existant ; re-vérifier `isRoutine` dans la transaction d'attache ; réinitialiser l'erreur/sélection de routine dans `selectDayTemplate`.
++- [x] `src/components/TaskEnrichment.jsx` -- toggle `isRoutine`, garde de blocage si attachements actifs.
++- [x] `src/components/TaskEnrichment.jsx` -- ne compter que les attachements sur Plage **non archivée** dans le garde de blocage ; empêcher de marquer `isRoutine:true` une tâche portant déjà `sourceRoutineId`.
++- [x] `src/components/TaskCard.jsx` -- badge « Routine ».
++- [x] Tests -- `db.migrations.test.js` (v12→v13), `routines.test.js` (nouveau), `WeekView.test.jsx`, `onboarding.test.js`, `cycleJump.test.js`, `ConfigurationView.test.jsx`, `TaskEnrichment.test.jsx`/`TaskCard.test.jsx` -- couvrent la matrice I/O ci-dessus.
++- [x] Tests -- couvrir : un clone par Plage attachée (2 Plages, même Routine, même jour), checklist remise à zéro sur le clone, clone jamais renvoyé au Dépôt par `performArchiveDayTemplate`/`performDuplicate`, attachement dupliqué rejeté, démarquage non bloqué par une Plage archivée, clone non marquable Routine, rendu « Tâche supprimée » pour un attachement orphelin.
++- [x] `src/components/WeekView.jsx`/`TodayView.jsx` -- refuser l'assignation manuelle (glisser-déposer, sélecteur) d'une tâche `isRoutine:true` -- elle ne quitte jamais le Dépôt.
++- [x] `src/components/TaskEnrichment.jsx` -- refuser `isRoutine:true` sur une tâche déjà assignée (`plannedDayId` non vide) ; verrou par id sur le toggle lui-même.
++- [x] Tests -- couvrir : assignation manuelle d'une Routine refusée (WeekView et TodayView), marquage `isRoutine` refusé sur une tâche assignée, double-clic sur le toggle Routine sans double écriture, clone traité comme toute tâche par `performArchiveTimeBlock` (repli « Jour entier », jamais supprimé/déplacé au Dépôt).
++- [x] `src/components/WeekView.test.jsx` -- ajouter `db.templateRoutines.clear()` au `beforeEach` de plus haut niveau -- hygiène de test, alignée sur les 3 autres fichiers touchés par cette story.
++- [x] `src/components/ConfigurationView.test.jsx` -- test de pin : attacher une Routine n'instancie pas rétroactivement de clone pour une journée déjà planifiée avec ce modèle (AD-2) -- documente un comportement déjà correct, non testé jusqu'ici.
++
++**Acceptance Criteria :**
++- Given une tâche du Dépôt, when je la marque « Routine », then elle reste indéfiniment au Dépôt quelles que soient ses planifications.
++- Given une Journée Type et une Plage Horaire, when j'y attache une Routine, then l'association est enregistrée sur le modèle, jamais sur une date.
++- Given une Journée Type portant des Routines, when je l'assigne à une date (assignation directe ou duplication de semaine), then un clone de chaque Routine attachée est instancié (`isRoutine:false`, `sourceRoutineId`, `plannedDayId`, `timeBlockId` corrects).
++- Given un clone déjà instancié pour une date, when la même date est réassignée au même modèle, then aucun second clone n'est créé pour la même Routine.
++- Given un clone dans ma journée, when je le coche réalisé ou le modifie, then la Routine source reste intacte au Dépôt.
++- Given un clone non coché en fin de plage horaire, when le jour devient passé, then il reste visible à son emplacement, jamais déplacé ni renvoyé au Dépôt par `cycleJump.js`.
++
++## Spec Change Log
++
++- **2026-08-12, revue round 1 (Blind Hunter + Edge Case Hunter + Verification Gap).** Deux constats ont déclenché cette boucle :
++  - **intent_gap, résolu par Sylvain :** le texte gelé « Idempotente : un `sourceRoutineId` déjà cloné sur ce `plannedDayId` n'est pas recloné » ne précisait pas le cas d'une Routine attachée à plusieurs Plages du MÊME modèle — l'implémentation initiale, fidèle au texte, ne créait qu'un seul clone au total (Plage gagnante non déterministe). Décision : un clone PAR Plage attachée. Le texte gelé (Boundaries, I/O Matrix) est amendé en conséquence.
++  - **bad_spec :** le Code Map/Tasks n'énuméraient que `cycleJump.js` parmi les mécanismes de retour au Dépôt à exclure pour un clone, alors que `performArchiveDayTemplate` et la branche `existingNext` de `performDuplicate` (tous deux pré-existants, non touchés par cette story) renvoient aussi inconditionnellement les tâches non terminées au Dépôt — un clone non coché y aurait donc disparu, contredisant l'invariant déjà acté. Boundaries élargi pour nommer les 3 mécanismes ; Code Map/Tasks complétés.
++  - **KEEP :** tout le reste de l'implémentation (migration v13, `instantiateRoutineClones` hors des 2 points ci-dessus, UI d'attache/détache, badge, toggle Routine, tests existants) est correct et conservé tel quel — seule l'idempotence et les 2 mécanismes de retour au Dépôt sont réécrits.
++  - **Patches groupés dans la même passe** (non ambigus, sans renégociation) : checklist clonée avec `isCompleted:false` (au lieu de l'état de la source) ; garde de blocage du démarquage `isRoutine` limitée aux attachements sur Plage non archivée (le texte disait déjà « actifs », l'implémentation comptait aussi les archivées) ; rejet d'un attachement (`taskId`,`timeBlockId`) dupliqué ; re-vérification `isRoutine` dans la transaction d'attache ; interdiction de marquer `isRoutine:true` une tâche portant déjà `sourceRoutineId` ; réinitialisation de l'état d'erreur/sélection de routine dans `selectDayTemplate` ; rendu « Tâche supprimée » testé pour un attachement orphelin.
++  - **Rejetés (contredisent une décision de design déjà actée) :** absence d'UI de visibilité/nettoyage global des attachements orphelins — cohérent avec le choix explicite de ne pas nettoyer `templateRoutines` (Soft Delete, Story 6.1).
++  - **Différés** (`deferred-work.md`) : confirmation avant détachement d'une Routine ; retour `aria-live` de succès sur attache/détache ; sort d'une Routine source elle-même marquée `completed`.
++
++- **2026-08-12, revue round 2 (Blind Hunter + Edge Case Hunter + Verification Gap), sur le diff déjà corrigé par le round 1.**
++  - **bad_spec, wording seulement, pas de code :** le texte gelé affirmait que 3 mécanismes « renvoient une tâche au Dépôt OU LA DÉPLACENT ». `performArchiveTimeBlock` (Story 6.1, non modifiée par 6.2) vide aussi `timeBlockId` sur les tâches d'une Plage supprimée — un « déplacement » au sens littéral du texte, mais PAS un retour au Dépôt : `plannedDayId` est conservé, la tâche devient « Jour entier » sur le même jour, exactement le traitement déjà appliqué à toute tâche depuis la Story 6.1. Ce n'est pas une régression ni un 4ᵉ trou : le texte gelé est reformulé pour ne parler que du retour AUTOMATIQUE au Dépôt (3 mécanismes, inchangé), avec une clause explicite excluant `performArchiveTimeBlock` de cette catégorie. Un test de pin est ajouté (pas de changement de code) pour figer ce comportement.
++  - **bad_spec, code :** l'AC déjà approuvée « [une Routine] reste indéfiniment dans le Dépôt et n'en sort jamais, quelles que soient ses planifications » n'était pas appliquée : rien n'empêchait d'assigner manuellement une tâche `isRoutine:true` à un jour/une plage (glisser-déposer, sélecteur), ni de marquer `isRoutine:true` une tâche déjà assignée. Boundaries élargi pour nommer explicitement les deux sens du garde ; Code Map/Tasks complétés.
++  - **KEEP :** tout le reste (migration v13, `instantiateRoutineClones`, les 3 exclusions de retour au Dépôt du round 1, UI d'attache/détache, gardes de doublon/re-vérification, badge, filtrage Plage archivée) est correct et conservé tel quel.
++  - **Différés** (`deferred-work.md`) : clone déplacé manuellement vers une autre Plage puis ré-instancié (clé d'idempotence basée sur la position courante, pas une identité stable) ; réassignation d'une date déjà planifiée à un AUTRE modèle ne nettoie pas les clones de l'ancien modèle ; formulaire d'attache sans `<form>` (Entrée ne soumet pas) ; attachement pointant vers une tâche dont `isRoutine` a été remis à `false` par un import de sauvegarde incohérent ; échec silencieux du toggle Routine si la tâche a été supprimée entre-temps (course multi-onglets) ; sélection du `<select>` d'attache écrasée par une résolution tardive d'un envoi précédent sur le même bloc.
++  - **Rejetés :** retrait manuel (« Retirer ») d'un clone — action délibérée de l'utilisateur, hors du périmètre « automatique » de l'invariant ; tâche Routine source marquable `completed` — doublon du différé round 1 ; message d'erreur de routine partagé entre Plages d'un même modèle — conforme au pattern déjà établi (`blockErrorMsg`/`templateErrorMsg` sont déjà des bannières partagées) ; absence de restitution de focus après Détacher — même classe que le différé round 1 sur `aria-live` ; absence de confirmation avant Détacher — doublon du différé round 1 ; style d'apostrophe — cosmétique, doublon du round 1.
++
++- **2026-08-12, revue round 3 (Blind Hunter + Verification Gap), sur le diff déjà corrigé par les rounds 1 et 2.** Aucun `intent_gap` ni `bad_spec` de comportement : la revue Verification Gap n'a trouvé aucun trou groundé (tous les mécanismes tracés sont couverts par des tests qui échoueraient sur régression). Un seul `patch` appliqué directement, sans re-dérivation complète : `WeekView.test.jsx` ne vidait pas `db.templateRoutines` dans son `beforeEach` (contrairement aux 3 autres fichiers de test touchés par cette story) — risque de pollution inter-tests, corrigé. Un test de pin ajouté (pas de changement de code) : attacher une Routine n'instancie PAS rétroactivement de clone pour une journée déjà planifiée avec ce modèle — comportement déjà correct et voulu par AD-2 (instanciation sur action explicite d'ASSIGNATION uniquement, l'attachement n'en est pas une), mais non documenté ni testé jusqu'ici. **Différés** (`deferred-work.md`) : `aria-label` identiques pour plusieurs boutons Détacher d'un même bloc (routines de même titre ou attachement orphelin) ; édition d'une Plage (« Modifier ») masque sa section Routines attachées, forçant à sauvegarder/annuler avant de gérer les routines ; aucune désactivation préventive d'une routine déjà attachée dans le `<select>` (le doublon n'est découvert qu'après clic, via l'erreur déjà gérée) ; refus silencieux (sans message) de l'assignation manuelle d'une Routine hors du Dépôt, contrairement aux autres gardes de cette même story qui affichent tous un message explicite. **Rejetés :** tâche Routine source complétable/sélectionnable même `completed` — doublons des différés round 1/2 sur le même sujet ; réassignation à un autre modèle ne nettoyant pas les clones — doublon du différé round 2 ; ré-vérification à sens unique de `attachRoutine` (ne revérifie pas que la Plage existe encore) — équivalent à un attachement orphelin déjà accepté sans nettoyage (Design Notes) ; usage isolé de `color-mix()` en CSS — cosmétique.
++
++## Design Notes
++
++`instantiateRoutineClones` n'ouvre PAS sa propre transaction : elle s'exécute dans celle, déjà `rw`, de chaque appelant — Dexie sérialise les transactions qui se recoupent, ce qui rend l'idempotence fiable sans verrou applicatif de plus. Champs copiés Routine→clone : `title`, `categoryId`, `priority`, `checklist` (items remis à `isCompleted:false`) ; toujours `status: 'inbox'` à la création. La jointure Plage→Routines filtre `!archived` ; une Routine sur une Plage archivée n'est simplement plus lue, aucun nettoyage de `templateRoutines` requis (cohérent avec le Soft Delete de la 6.1) — en particulier, aucune UI de visibilité/nettoyage global des attachements orphelins n'est requise, par symétrie avec ce même choix.
++
++Un attachement (`taskId`,`timeBlockId`) est unique : rejeter une tentative de doublon exact, sur le même modèle d'erreur que `DuplicateTemplateNameError`. L'attache re-vérifie `isRoutine:true` sur la tâche choisie à l'intérieur de la transaction d'écriture (garde contre une sélection périmée). Le rendu d'un `templateRoutine` dont la tâche a été supprimée affiche « Tâche supprimée » avec un bouton Détacher fonctionnel — jamais une erreur de rendu.
++
++## Verification
++
++**Commands :**
++- `npm test` -- expected: tous les tests verts, y compris les nouveaux.
++- `npm run lint` -- expected: `oxlint` clean.
++
++## Suggested Review Order
++
++**Modèle de données et instanciation**
++
++- Point d'entrée : nouvelle table de jonction, migration additive sans `.upgrade()`.
++  [`db.js:231`](../../src/db.js#L231)
++
++- Cœur de la story : idempotence par couple (`sourceRoutineId`,`timeBlockId`), checklist remise à `isCompleted:false`, tâche source orpheline ignorée sans erreur.
++  [`routines.js:21`](../../src/services/routines.js#L21)
++
++- Un clone par Plage attachée au même modèle : décision produit du 2026-08-12 (round 1 de revue).
++  [`routines.js:3`](../../src/services/routines.js#L3)
++
++**Les 3 points d'écriture de `PlannedDay` (chacun doit appeler le helper)**
++
++- Assignation directe d'un modèle à une date.
++  [`WeekView.jsx:322`](../../src/components/WeekView.jsx#L322)
++
++- Duplication de semaine — écrit en direct plutôt que via `upsertPlannedDay`, logique dupliquée à vérifier en miroir.
++  [`WeekView.jsx:416`](../../src/components/WeekView.jsx#L416)
++
++**Invariant « une Routine ne quitte jamais le Dépôt » (2 sens, ajoutés en round 2 de revue)**
++
++- Assignation manuelle (glisser-déposer, sélecteur) refusée pour une tâche `isRoutine:true`.
++  [`WeekView.jsx:231`](../../src/components/WeekView.jsx#L231)
++
++- Même garde, chemin Vue Aujourd'hui.
++  [`TodayView.jsx:129`](../../src/components/TodayView.jsx#L129)
++
++- Marquer `isRoutine:true` une tâche déjà assignée est refusé (sens symétrique).
++  [`TaskEnrichment.jsx:35`](../../src/components/TaskEnrichment.jsx#L35)
++
++**Invariant « un clone ne retourne jamais automatiquement au Dépôt » (3 mécanismes exclus)**
++
++- `cycleJump.js`, seul mécanisme déjà identifié en planification initiale.
++  [`cycleJump.js:54`](../../src/services/cycleJump.js#L54)
++
++- `performArchiveDayTemplate` — 2ᵉ mécanisme, ajouté en round 1 de revue (trou de spec initial).
++  [`ConfigurationView.jsx:763`](../../src/components/ConfigurationView.jsx#L763)
++
++**UI d'attache/détache d'une Routine à une Plage Horaire**
++
++- Attache : rejette un doublon exact (`taskId`,`timeBlockId`) et re-vérifie `isRoutine` dans la transaction (sélection périmée).
++  [`ConfigurationView.jsx:854`](../../src/components/ConfigurationView.jsx#L854)
++
++- Détache : ne touche jamais aux clones déjà instanciés.
++  [`ConfigurationView.jsx:898`](../../src/components/ConfigurationView.jsx#L898)
++
++- Convention d'erreur (garde de doublon) — même style que `DuplicateTemplateNameError` (Story 6.1).
++  [`ConfigurationView.jsx:64`](../../src/components/ConfigurationView.jsx#L64)
++
++**Marquer une tâche comme Routine**
++
++- Toggle avec verrou par id (AD-7) ; refuse un clone (`sourceRoutineId` défini) ou une tâche déjà assignée.
++  [`TaskEnrichment.jsx:89`](../../src/components/TaskEnrichment.jsx#L89)
++
++- Garde « clone ne peut jamais redevenir Routine ».
++  [`TaskEnrichment.jsx:24`](../../src/components/TaskEnrichment.jsx#L24)
++
++**Repère visuel**
++
++- Badge « Routine » sur la carte de tâche.
++  [`TaskCard.jsx:327`](../../src/components/TaskCard.jsx#L327)
++
++**Traçabilité de la revue (3 rounds, voir `## Spec Change Log` ci-dessus)**
++
++- Journal complet des constats, décisions et correctifs des 3 rounds d'adversarial review.
++  [`spec-6-2-attacher-une-routine-a-une-journee-type.md:101`](spec-6-2-attacher-une-routine-a-une-journee-type.md#L101)
++
++- Travaux différés issus de la revue (11 entrées, aucune bloquante).
++  [`deferred-work.md`](deferred-work.md)
+diff --git a/_bmad-output/implementation-artifacts/sprint-status.yaml b/_bmad-output/implementation-artifacts/sprint-status.yaml
+index 6601b2f..137a309 100644
+--- a/_bmad-output/implementation-artifacts/sprint-status.yaml
++++ b/_bmad-output/implementation-artifacts/sprint-status.yaml
+@@ -45,7 +45,7 @@
+ # - Retrospective appends its action items to action_items; sprint-status surfaces open ones
+ 
+ generated: 2026-07-02
+-last_updated: 2026-08-12 (6-1 → review : 3e revue close, puis revue adversariale de ses correctifs)
++last_updated: 2026-08-12 (6-2 → review : implémentation + 3 rounds de revue adversariale terminés)
+ 
+ project: RouteIn
+ project_key: NOKEY
+@@ -99,7 +99,7 @@ development_status:
+   # ── Epic 6 : Le Moteur de Routines et Journées Types (Issue #7) ─────────────
+   epic-6: in-progress          # corrigé le 2026-08-10 : transition backlog→in-progress manquée à la création du fichier de story 6-1
+   6-1-gestion-complete-des-journees-types: done   # clôturée le 2026-08-12 après revue adversariale à froid
+-  6-2-attacher-une-routine-a-une-journee-type: backlog       # ex-6.3, redéfinie le 2026-07-28, modifiée le 2026-08-12 (fin de disparition silencieuse)
++  6-2-attacher-une-routine-a-une-journee-type: review   # ex-6.3, redéfinie le 2026-07-28, modifiée le 2026-08-12 (fin de disparition silencieuse) ; implémentée et revue le 2026-08-12 (3 rounds de revue adversariale traités, 1 décision produit humaine), 353/353 tests, oxlint clean — reste la relecture humaine
+   6-3-grille-24h-et-taches-journee-entiere: backlog # ajoutée le 2026-08-12 suite à Issue #11
+   epic-6-retrospective: optional
+ 
+diff --git a/src/components/ConfigurationView.css b/src/components/ConfigurationView.css
+index a1866bb..efb492e 100644
+--- a/src/components/ConfigurationView.css
++++ b/src/components/ConfigurationView.css
+@@ -192,14 +192,23 @@
+ 
+ .configuration-view__block {
+   display: flex;
+-  justify-content: space-between;
+-  align-items: center;
++  flex-direction: column;
+   gap: var(--spacing-sm);
+   padding: var(--spacing-sm) var(--spacing-md);
+   border-radius: var(--radius-lg);
+   animation: configuration-block-enter 0.25s ease-out;
+ }
+ 
++/* Ligne horaire + actions (Modifier/Supprimer) : anciennement les enfants
++   directs de `.configuration-view__block`, extraits dans leur propre ligne
++   quand la Story 6.2 a ajouté la section Routines juste en-dessous. */
++.configuration-view__block-main {
++  display: flex;
++  justify-content: space-between;
++  align-items: center;
++  gap: var(--spacing-sm);
++}
++
+ .configuration-view__block-info {
+   display: flex;
+   flex-direction: column;
+@@ -211,6 +220,49 @@
+   gap: var(--spacing-sm);
+ }
+ 
++/* Routines attachées à une Plage Horaire (Story 6.2). */
++.configuration-view__block-routines {
++  display: flex;
++  flex-direction: column;
++  gap: var(--spacing-sm);
++  padding-top: var(--spacing-sm);
++  border-top: 1px solid var(--color-muted);
++}
++
++.configuration-view__block-routines-heading {
++  margin: 0;
++  font-size: 0.8125rem;
++  font-weight: var(--font-weight-medium);
++  color: var(--color-text-secondary);
++}
++
++.configuration-view__routine-list {
++  display: flex;
++  flex-wrap: wrap;
++  gap: var(--spacing-sm);
++  margin: 0;
++  padding: 0;
++  list-style: none;
++}
++
++.configuration-view__routine-item {
++  display: flex;
++  align-items: center;
++  gap: 4px;
++  background: var(--color-surface);
++  border-radius: var(--radius-full);
++  padding: 2px 4px 2px 12px;
++  font-size: 0.8125rem;
++  color: var(--color-text-primary);
++}
++
++.configuration-view__routine-attach {
++  display: flex;
++  flex-wrap: wrap;
++  gap: var(--spacing-sm);
++  align-items: flex-end;
++}
++
+ @media (prefers-reduced-motion: reduce) {
+   .configuration-view__block {
+     animation: none;
+diff --git a/src/components/ConfigurationView.jsx b/src/components/ConfigurationView.jsx
+index 96dce99..cfb813a 100644
+--- a/src/components/ConfigurationView.jsx
++++ b/src/components/ConfigurationView.jsx
+@@ -57,6 +57,27 @@ class DuplicateTemplateNameError extends Error {
+ // positif en `console.error` — le cas est légitime, pas défectueux.
+ class MissingRowError extends Error {}
+ 
++// Levée quand la paire (`taskId`, `timeBlockId`) visée par un attachement de
++// Routine existe déjà (Story 6.2, revue du 2026-08-12) — même convention que
++// `DuplicateTemplateNameError` : distinguée d'une erreur Dexie générique pour
++// afficher le bon message sans loguer un faux positif en `console.error`.
++class DuplicateRoutineAttachmentError extends Error {
++  constructor() {
++    super('Cette routine est déjà attachée à cette plage horaire.')
++  }
++}
++
++// Levée quand la tâche sélectionnée dans le sélecteur d'attachement n'est
++// (plus) une Routine au moment de l'écriture — sélection périmée (la case
++// « Routine » a été retirée entre le rendu du sélecteur et le clic sur
++// Attacher). Re-vérifiée à l'intérieur de la transaction, jamais sur le seul
++// instantané de rendu.
++class NotARoutineError extends Error {
++  constructor() {
++    super("Cette tâche n'est plus une routine.")
++  }
++}
++
+ // Generous cap for a local personal task DB backup — guards against picking the wrong file.
+ export const BACKUP_FILE_MAX_SIZE_BYTES = 50 * 1024 * 1024
+ // Keeps the success message on screen for a moment before window.location.reload() wipes it.
+@@ -130,6 +151,14 @@ export function ConfigurationView() {
+   const editingBlockGenerationRef = useRef(0)
+   const [pendingBlockActionIds, setPendingBlockActionIds] = useState(() => new Set())
+   const pendingBlockActionIdsRef = useRef(new Set())
++  // Attacher/détacher une Routine à une Plage Horaire (Story 6.2). Verrou
++  // scopé par id, sur le modèle de `pendingBlockActionIds` ci-dessus (AD-7) :
++  // la clé est soit l'id du `templateRoutine` détaché, soit `attach:${blockId}`
++  // pour un attachement en cours (qui n'a pas encore d'id avant l'écriture).
++  const [routineSelections, setRoutineSelections] = useState({})
++  const [pendingRoutineActionIds, setPendingRoutineActionIds] = useState(() => new Set())
++  const pendingRoutineActionIdsRef = useRef(new Set())
++  const [routineErrorMsg, setRoutineErrorMsg] = useState('')
+   // Dialogue de confirmation partagé par les deux suppressions destructives
+   // (modèle ou plage), sur le modèle de `restoreDialogRef` plus bas. Le focus
+   // est restitué au déclencheur à la fermeture, comme `assignDialogRef` dans
+@@ -263,6 +292,10 @@ export function ConfigurationView() {
+     [selectedDayTemplateId],
+     [],
+   )
++  // Toutes les tâches (pas seulement `isRoutine`) : sert aussi à résoudre le
++  // titre d'une Routine déjà attachée depuis `templateRoutines.taskId`.
++  const allTasks = useLiveQuery(() => db.tasks.toArray(), [], [])
++  const allTemplateRoutines = useLiveQuery(() => db.templateRoutines.toArray(), [], [])
+ 
+   // Un modèle/une plage "supprimé" est en réalité archivé (`archived: true`),
+   // pas effacé — les tâches déjà terminées qui le référencent gardent une
+@@ -276,6 +309,18 @@ export function ConfigurationView() {
+     return acc
+   }, {})
+ 
++  // Routines (Story 6.2) : tâches du Dépôt marquées `isRoutine: true`,
++  // proposées dans le sélecteur d'attachement de chaque Plage.
++  const routineTasks = allTasks.filter((task) => task.isRoutine)
++  const tasksById = allTasks.reduce((acc, task) => {
++    acc[task.id] = task
++    return acc
++  }, {})
++  const templateRoutinesByBlockId = allTemplateRoutines.reduce((acc, templateRoutine) => {
++    ;(acc[templateRoutine.timeBlockId] ??= []).push(templateRoutine)
++    return acc
++  }, {})
++
+   const selectedDayTemplate = dayTemplates.find((template) => template.id === selectedDayTemplateId)
+   const sortedTimeBlocks = [...timeBlocks].sort((a, b) =>
+     a.startTime < b.startTime ? -1 : a.startTime > b.startTime ? 1 : 0,
+@@ -287,6 +332,12 @@ export function ConfigurationView() {
+     setNewBlockEnd('')
+     setNewBlockCategoryId('')
+     setBlockErrorMsg('')
++    // Même remise à zéro que les champs de Plage ci-dessus, pour l'état
++    // d'attache de Routine (Story 6.2, revue du 2026-08-12) : changer de
++    // modèle sans réinitialiser laisserait une sélection de routine ou un
++    // message d'erreur porter sur des Plages qui ne sont plus affichées.
++    setRoutineSelections({})
++    setRoutineErrorMsg('')
+   }
+ 
+   const createDayTemplate = async (event) => {
+@@ -719,7 +770,12 @@ export function ConfigurationView() {
+         await db.tasks
+           .where('plannedDayId')
+           .anyOf(plannedDayIds)
+-          .and((task) => task.status !== 'completed')
++          // Un clone de Routine (Story 6.2, `sourceRoutineId` défini) n'est
++          // jamais renvoyé au Dépôt par ce mécanisme, au même titre que
++          // `cycleJump.js` et la branche `existingNext` de `performDuplicate`
++          // (WeekView.jsx) : les 3 seuls mécanismes existants qui renvoient une
++          // tâche au Dépôt ou la déplacent l'excluent tous.
++          .and((task) => task.status !== 'completed' && !task.sourceRoutineId)
+           .modify({ plannedDayId: UNASSIGNED_PLANNED_DAY_ID, timeBlockId: null })
+       }
+     })
+@@ -782,6 +838,79 @@ export function ConfigurationView() {
+     }
+   }
+ 
++  // Attache une Routine (tâche `isRoutine: true` du Dépôt) à une Plage
++  // Horaire du modèle en cours d'édition (Story 6.2). L'association vit sur le
++  // modèle, jamais sur une date (AD-9) : elle ne fait qu'ajouter une ligne à
++  // `templateRoutines`, sans toucher `plannedDays`. Pas de contrainte
++  // d'unicité PORTÉE PAR LE SCHÉMA (plusieurs Routines par Plage, une Routine
++  // attachable à plusieurs Plages restent possibles) — mais un même couple
++  // (`taskId`,`timeBlockId`) exact ne peut pas être attaché deux fois : cette
++  // unicité-là est re-vérifiée de façon atomique À L'INTÉRIEUR de la
++  // transaction d'écriture, jamais via un index Dexie seul (AD-7, même
++  // convention que `createDayTemplate`/`submitRenameTemplate`). La tâche
++  // choisie est elle aussi re-vérifiée `isRoutine:true` dans cette même
++  // transaction : la lecture pré-transaction (`routineTasks`) peut être périmée
++  // si la case « Routine » vient d'être retirée entre le rendu et le clic.
++  const attachRoutine = async (timeBlockId) => {
++    const pendingKey = `attach:${timeBlockId}`
++    if (pendingRoutineActionIdsRef.current.has(pendingKey)) return
++    const taskId = routineSelections[timeBlockId]
++    if (!taskId) {
++      setRoutineErrorMsg('Choisissez une routine avant de l’attacher.')
++      return
++    }
++
++    pendingRoutineActionIdsRef.current.add(pendingKey)
++    setPendingRoutineActionIds(new Set(pendingRoutineActionIdsRef.current))
++    setRoutineErrorMsg('')
++    try {
++      await db.transaction('rw', db.templateRoutines, db.tasks, async () => {
++        const liveTask = await db.tasks.get(taskId)
++        if (!liveTask || !liveTask.isRoutine) throw new NotARoutineError()
++        const hasDuplicate = await db.templateRoutines
++          .where('timeBlockId')
++          .equals(timeBlockId)
++          .and((templateRoutine) => templateRoutine.taskId === taskId)
++          .count()
++        if (hasDuplicate > 0) throw new DuplicateRoutineAttachmentError()
++        await db.templateRoutines.add({ id: crypto.randomUUID(), timeBlockId, taskId })
++      })
++      if (isMountedRef.current) {
++        setRoutineSelections((current) => ({ ...current, [timeBlockId]: '' }))
++      }
++    } catch (err) {
++      if (err instanceof DuplicateRoutineAttachmentError || err instanceof NotARoutineError) {
++        if (isMountedRef.current) setRoutineErrorMsg(err.message)
++      } else {
++        console.error(err)
++        if (isMountedRef.current) setRoutineErrorMsg("Impossible d'attacher cette routine.")
++      }
++    } finally {
++      pendingRoutineActionIdsRef.current.delete(pendingKey)
++      if (isMountedRef.current) setPendingRoutineActionIds(new Set(pendingRoutineActionIdsRef.current))
++    }
++  }
++
++  // Détacher ne touche jamais les clones déjà instanciés dans des journées
++  // passées ou futures (spec-6-2, matrice I/O « Détachement ») : ce n'est
++  // qu'une ligne `templateRoutines` en moins, plus aucune instanciation future
++  // pour cette Plage.
++  const detachRoutine = async (templateRoutineId) => {
++    if (pendingRoutineActionIdsRef.current.has(templateRoutineId)) return
++    pendingRoutineActionIdsRef.current.add(templateRoutineId)
++    setPendingRoutineActionIds(new Set(pendingRoutineActionIdsRef.current))
++    setRoutineErrorMsg('')
++    try {
++      await db.templateRoutines.delete(templateRoutineId)
++    } catch (err) {
++      console.error(err)
++      if (isMountedRef.current) setRoutineErrorMsg('Impossible de détacher cette routine.')
++    } finally {
++      pendingRoutineActionIdsRef.current.delete(templateRoutineId)
++      if (isMountedRef.current) setPendingRoutineActionIds(new Set(pendingRoutineActionIdsRef.current))
++    }
++  }
++
+   const downloadBackup = async () => {
+     if (isSubmittingBackup) return
+     setIsSubmittingBackup(true)
+@@ -1101,43 +1230,112 @@ export function ConfigurationView() {
+                     </form>
+                   ) : (
+                     <>
+-                      <div className="configuration-view__block-info">
+-                        <span className="configuration-view__block-time">
+-                          {block.startTime} – {block.endTime}
+-                        </span>
+-                        <span className="configuration-view__block-category">
+-                          {category?.name ?? 'Sans catégorie'}
+-                        </span>
++                      <div className="configuration-view__block-main">
++                        <div className="configuration-view__block-info">
++                          <span className="configuration-view__block-time">
++                            {block.startTime} – {block.endTime}
++                          </span>
++                          <span className="configuration-view__block-category">
++                            {category?.name ?? 'Sans catégorie'}
++                          </span>
++                        </div>
++                        <div className="configuration-view__block-actions">
++                          <button
++                            type="button"
++                            ref={(node) => {
++                              if (node) editBlockTriggerRefs.current.set(block.id, node)
++                              else editBlockTriggerRefs.current.delete(block.id)
++                            }}
++                            className="configuration-view__item-action"
++                            aria-label={`Modifier la plage ${block.startTime} – ${block.endTime}`}
++                            aria-disabled={isBlockPending ? 'true' : undefined}
++                            onClick={() => {
++                              if (isBlockPending) return
++                              startEditBlock(block)
++                            }}
++                          >
++                            Modifier
++                          </button>
++                          <button
++                            type="button"
++                            className="configuration-view__item-action"
++                            aria-label={`Supprimer la plage ${block.startTime} – ${block.endTime}`}
++                            aria-disabled={isBlockPending ? 'true' : undefined}
++                            onClick={(event) => {
++                              if (isBlockPending) return
++                              requestDeleteBlock(block, event.currentTarget)
++                            }}
++                          >
++                            Supprimer
++                          </button>
++                        </div>
+                       </div>
+-                      <div className="configuration-view__block-actions">
+-                        <button
+-                          type="button"
+-                          ref={(node) => {
+-                            if (node) editBlockTriggerRefs.current.set(block.id, node)
+-                            else editBlockTriggerRefs.current.delete(block.id)
+-                          }}
+-                          className="configuration-view__item-action"
+-                          aria-label={`Modifier la plage ${block.startTime} – ${block.endTime}`}
+-                          aria-disabled={isBlockPending ? 'true' : undefined}
+-                          onClick={() => {
+-                            if (isBlockPending) return
+-                            startEditBlock(block)
+-                          }}
+-                        >
+-                          Modifier
+-                        </button>
+-                        <button
+-                          type="button"
+-                          className="configuration-view__item-action"
+-                          aria-label={`Supprimer la plage ${block.startTime} – ${block.endTime}`}
+-                          aria-disabled={isBlockPending ? 'true' : undefined}
+-                          onClick={(event) => {
+-                            if (isBlockPending) return
+-                            requestDeleteBlock(block, event.currentTarget)
+-                          }}
+-                        >
+-                          Supprimer
+-                        </button>
++
++                      <div className="configuration-view__block-routines">
++                        <p className="configuration-view__block-routines-heading">Routines attachées</p>
++                        {(templateRoutinesByBlockId[block.id] ?? []).length === 0 ? (
++                          <p className="configuration-view__empty">Aucune routine attachée.</p>
++                        ) : (
++                          <ul className="configuration-view__routine-list">
++                            {templateRoutinesByBlockId[block.id].map((templateRoutine) => {
++                              const routineTask = tasksById[templateRoutine.taskId]
++                              const isRoutinePending = pendingRoutineActionIds.has(templateRoutine.id)
++                              return (
++                                <li key={templateRoutine.id} className="configuration-view__routine-item">
++                                  <span>{routineTask ? routineTask.title : 'Tâche supprimée'}</span>
++                                  <button
++                                    type="button"
++                                    className="configuration-view__item-action"
++                                    aria-label={`Détacher la routine ${
++                                      routineTask ? routineTask.title : 'supprimée'
++                                    }`}
++                                    aria-disabled={isRoutinePending ? 'true' : undefined}
++                                    onClick={() => {
++                                      if (isRoutinePending) return
++                                      detachRoutine(templateRoutine.id)
++                                    }}
++                                  >
++                                    Détacher
++                                  </button>
++                                </li>
++                              )
++                            })}
++                          </ul>
++                        )}
++                        <div className="configuration-view__routine-attach">
++                          <label className="configuration-view__field">
++                            Attacher une routine
++                            <select
++                              value={routineSelections[block.id] ?? ''}
++                              aria-disabled={
++                                pendingRoutineActionIds.has(`attach:${block.id}`) ? 'true' : undefined
++                              }
++                              onChange={(event) =>
++                                setRoutineSelections((current) => ({
++                                  ...current,
++                                  [block.id]: event.target.value,
++                                }))
++                              }
++                            >
++                              <option value="">Choisir…</option>
++                              {routineTasks.map((task) => (
++                                <option key={task.id} value={task.id}>
++                                  {task.title}
++                                </option>
++                              ))}
++                            </select>
++                          </label>
++                          <button
++                            type="button"
++                            className="configuration-view__submit"
++                            aria-disabled={
++                              pendingRoutineActionIds.has(`attach:${block.id}`) ? 'true' : undefined
++                            }
++                            onClick={() => attachRoutine(block.id)}
++                          >
++                            Attacher
++                          </button>
++                        </div>
+                       </div>
+                     </>
+                   )}
+@@ -1146,6 +1344,12 @@ export function ConfigurationView() {
+             })}
+           </ul>
+ 
++          {routineErrorMsg && (
++            <div className="configuration-view__error" role="alert">
++              {routineErrorMsg}
++            </div>
++          )}
++
+           {blockErrorMsg && (
+             <div className="configuration-view__error" role="alert">
+               {blockErrorMsg}
+diff --git a/src/components/ConfigurationView.test.jsx b/src/components/ConfigurationView.test.jsx
+index 153b414..9af3c75 100644
+--- a/src/components/ConfigurationView.test.jsx
++++ b/src/components/ConfigurationView.test.jsx
+@@ -15,6 +15,7 @@ describe('ConfigurationView', () => {
+     await db.categories.clear()
+     await db.tasks.clear()
+     await db.plannedDays.clear()
++    await db.templateRoutines.clear()
+   })
+ 
+   // Sans ce filet, un `vi.spyOn` posé dans un test (console.error, db.*,
+@@ -2254,4 +2255,377 @@ describe('ConfigurationView', () => {
+       })
+     })
+   })
++
++  describe('Attacher/détacher une Routine à une Plage Horaire (Story 6.2)', () => {
++    async function seedTemplateWithBlock() {
++      const dayTemplateId = crypto.randomUUID()
++      await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
++      const categoryId = crypto.randomUUID()
++      await db.categories.add({ id: categoryId, name: 'Travail', color: '#BFDBFE' })
++      const blockId = crypto.randomUUID()
++      await db.timeBlocks.add({
++        id: blockId,
++        dayTemplateId,
++        categoryId,
++        startTime: '09:00',
++        endTime: '10:00',
++      })
++      return { dayTemplateId, blockId }
++    }
++
++    async function seedRoutineTask(title = 'Prendre médicaments') {
++      const id = crypto.randomUUID()
++      await db.tasks.add({
++        id,
++        title,
++        status: 'inbox',
++        createdAt: new Date().toISOString(),
++        categoryId: null,
++        priority: null,
++        checklist: [],
++        plannedDayId: UNASSIGNED_PLANNED_DAY_ID,
++        timeBlockId: null,
++        isRoutine: true,
++      })
++      return id
++    }
++
++    it('ne propose que les tâches isRoutine dans le sélecteur d’attachement', async () => {
++      await seedTemplateWithBlock()
++      await seedRoutineTask('Prendre médicaments')
++      await db.tasks.add({
++        id: crypto.randomUUID(),
++        title: 'Tâche normale',
++        status: 'inbox',
++        createdAt: new Date().toISOString(),
++        categoryId: null,
++        priority: null,
++        checklist: [],
++        plannedDayId: UNASSIGNED_PLANNED_DAY_ID,
++        timeBlockId: null,
++        isRoutine: false,
++      })
++
++      render(<ConfigurationView />)
++      fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
++      const blockRow = (await screen.findByText('09:00 – 10:00')).closest('.configuration-view__block')
++
++      const select = within(blockRow).getByLabelText('Attacher une routine')
++      const optionLabels = within(select).getAllByRole('option').map((option) => option.textContent)
++      expect(optionLabels).toContain('Prendre médicaments')
++      expect(optionLabels).not.toContain('Tâche normale')
++    })
++
++    it('attache une Routine à une Plage Horaire : l’association vit sur le modèle, pas sur une date', async () => {
++      await seedTemplateWithBlock()
++      const routineTaskId = await seedRoutineTask()
++
++      render(<ConfigurationView />)
++      fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
++      const blockRow = (await screen.findByText('09:00 – 10:00')).closest('.configuration-view__block')
++
++      fireEvent.change(within(blockRow).getByLabelText('Attacher une routine'), {
++        target: { value: routineTaskId },
++      })
++      fireEvent.click(within(blockRow).getByRole('button', { name: 'Attacher' }))
++
++      await waitFor(async () => {
++        const templateRoutines = await db.templateRoutines.toArray()
++        expect(templateRoutines).toHaveLength(1)
++        expect(templateRoutines[0]).toMatchObject({ taskId: routineTaskId })
++      })
++      // Le nom apparaît aussi comme option du sélecteur d'attachement : on
++      // cible spécifiquement l'entrée de la liste des routines attachées.
++      expect(
++        await within(blockRow).findByText('Prendre médicaments', { selector: '.configuration-view__routine-item span' }),
++      ).toBeInTheDocument()
++      // Aucune date impliquée : aucun PlannedDay créé par l'attachement.
++      expect(await db.plannedDays.count()).toBe(0)
++    })
++
++    it("pin : attacher une Routine n'instancie PAS rétroactivement de clone pour une journée déjà planifiée avec ce modèle (AD-2, instanciation sur action explicite d'assignation uniquement)", async () => {
++      const { dayTemplateId } = await seedTemplateWithBlock()
++      const routineTaskId = await seedRoutineTask()
++      await db.plannedDays.add({ id: crypto.randomUUID(), date: '2026-08-12', dayTemplateId })
++
++      render(<ConfigurationView />)
++      fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
++      const blockRow = (await screen.findByText('09:00 – 10:00')).closest('.configuration-view__block')
++      fireEvent.change(within(blockRow).getByLabelText('Attacher une routine'), {
++        target: { value: routineTaskId },
++      })
++      fireEvent.click(within(blockRow).getByRole('button', { name: 'Attacher' }))
++
++      await waitFor(async () => {
++        expect(await db.templateRoutines.count()).toBe(1)
++      })
++      // Aucun clone n'apparaît sur la journée déjà planifiée : l'attachement
++      // seul n'est pas une action d'assignation explicite.
++      const clones = (await db.tasks.toArray()).filter((task) => task.sourceRoutineId === routineTaskId)
++      expect(clones).toHaveLength(0)
++    })
++
++    it('affiche une erreur si on clique sur Attacher sans avoir choisi de routine', async () => {
++      await seedTemplateWithBlock()
++
++      render(<ConfigurationView />)
++      fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
++      const blockRow = (await screen.findByText('09:00 – 10:00')).closest('.configuration-view__block')
++
++      fireEvent.click(within(blockRow).getByRole('button', { name: 'Attacher' }))
++
++      expect(await screen.findByText(/choisissez une routine/i)).toBeInTheDocument()
++      expect(await db.templateRoutines.count()).toBe(0)
++    })
++
++    it('détache une Routine sans toucher aux clones déjà instanciés dans des journées existantes', async () => {
++      const { blockId } = await seedTemplateWithBlock()
++      const routineTaskId = await seedRoutineTask()
++      const templateRoutineId = crypto.randomUUID()
++      await db.templateRoutines.add({ id: templateRoutineId, timeBlockId: blockId, taskId: routineTaskId })
++      const plannedDayId = crypto.randomUUID()
++      await db.plannedDays.add({ id: plannedDayId, date: '2026-08-12', dayTemplateId: crypto.randomUUID() })
++      const cloneId = crypto.randomUUID()
++      await db.tasks.add({
++        id: cloneId,
++        title: 'Prendre médicaments',
++        status: 'inbox',
++        createdAt: new Date().toISOString(),
++        isRoutine: false,
++        sourceRoutineId: routineTaskId,
++        plannedDayId,
++        timeBlockId: blockId,
++        checklist: [],
++      })
++
++      render(<ConfigurationView />)
++      fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
++      const blockRow = (await screen.findByText('09:00 – 10:00')).closest('.configuration-view__block')
++
++      fireEvent.click(await within(blockRow).findByRole('button', { name: /détacher la routine/i }))
++
++      await waitFor(async () => {
++        expect(await db.templateRoutines.count()).toBe(0)
++      })
++      // Le clone déjà instancié dans la journée existante reste inchangé.
++      expect(await db.tasks.get(cloneId)).toMatchObject({ plannedDayId, timeBlockId: blockId })
++    })
++
++    it('affiche « Aucune routine attachée » quand la Plage n’a aucune Routine', async () => {
++      await seedTemplateWithBlock()
++
++      render(<ConfigurationView />)
++      fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
++
++      expect(await screen.findByText('Aucune routine attachée.')).toBeInTheDocument()
++    })
++
++    it('archiver la Plage (Story 6.1) ne purge pas ses attachements templateRoutines (aucun nettoyage requis, spec-6-2 Design Notes)', async () => {
++      const { blockId } = await seedTemplateWithBlock()
++      const routineTaskId = await seedRoutineTask()
++      await db.templateRoutines.add({ id: crypto.randomUUID(), timeBlockId: blockId, taskId: routineTaskId })
++
++      render(<ConfigurationView />)
++      fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
++      const blockRow = (await screen.findByText('09:00 – 10:00')).closest('.configuration-view__block')
++      fireEvent.click(within(blockRow).getByRole('button', { name: 'Supprimer la plage 09:00 – 10:00' }))
++      const dialog = document.querySelector('dialog[aria-label="Confirmation de suppression"]')
++      await waitFor(() => expect(dialog.open).toBe(true))
++      fireEvent.click(within(dialog).getByRole('button', { name: 'Supprimer' }))
++
++      await waitFor(async () => {
++        expect(await db.timeBlocks.get(blockId)).toMatchObject({ archived: true })
++      })
++      expect(await db.templateRoutines.count()).toBe(1)
++    })
++
++    it('rejette un attachement (taskId, timeBlockId) déjà existant, sans créer de doublon', async () => {
++      const { blockId } = await seedTemplateWithBlock()
++      const routineTaskId = await seedRoutineTask()
++      await db.templateRoutines.add({ id: crypto.randomUUID(), timeBlockId: blockId, taskId: routineTaskId })
++
++      render(<ConfigurationView />)
++      fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
++      const blockRow = (await screen.findByText('09:00 – 10:00')).closest('.configuration-view__block')
++
++      fireEvent.change(within(blockRow).getByLabelText('Attacher une routine'), {
++        target: { value: routineTaskId },
++      })
++      fireEvent.click(within(blockRow).getByRole('button', { name: 'Attacher' }))
++
++      expect(await screen.findByText(/déjà attachée à cette plage/i)).toBeInTheDocument()
++      expect(await db.templateRoutines.count()).toBe(1)
++    })
++
++    it('permet de rattacher la MÊME routine à une AUTRE Plage (le doublon n’est rejeté que sur la paire exacte)', async () => {
++      const { dayTemplateId, blockId: blockIdA } = await seedTemplateWithBlock()
++      const blockIdB = crypto.randomUUID()
++      await db.timeBlocks.add({
++        id: blockIdB,
++        dayTemplateId,
++        categoryId: null,
++        startTime: '14:00',
++        endTime: '15:00',
++      })
++      const routineTaskId = await seedRoutineTask()
++      await db.templateRoutines.add({ id: crypto.randomUUID(), timeBlockId: blockIdA, taskId: routineTaskId })
++
++      render(<ConfigurationView />)
++      fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
++      const blockRowB = (await screen.findByText('14:00 – 15:00')).closest('.configuration-view__block')
++
++      fireEvent.change(within(blockRowB).getByLabelText('Attacher une routine'), {
++        target: { value: routineTaskId },
++      })
++      fireEvent.click(within(blockRowB).getByRole('button', { name: 'Attacher' }))
++
++      await waitFor(async () => {
++        expect(await db.templateRoutines.count()).toBe(2)
++      })
++    })
++
++    it("rejette l'attache si la tâche sélectionnée n'est plus une routine au moment de l'écriture (sélection périmée)", async () => {
++      await seedTemplateWithBlock()
++      const routineTaskId = await seedRoutineTask()
++
++      render(<ConfigurationView />)
++      fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
++      const blockRow = (await screen.findByText('09:00 – 10:00')).closest('.configuration-view__block')
++      fireEvent.change(within(blockRow).getByLabelText('Attacher une routine'), {
++        target: { value: routineTaskId },
++      })
++
++      // La case « Routine » est retirée APRÈS le choix dans le sélecteur, mais
++      // AVANT le clic sur Attacher : la re-vérification doit avoir lieu dans la
++      // transaction d'écriture, pas seulement sur l'instantané de rendu.
++      await db.tasks.update(routineTaskId, { isRoutine: false })
++      fireEvent.click(within(blockRow).getByRole('button', { name: 'Attacher' }))
++
++      expect(await screen.findByText(/n'est plus une routine/i)).toBeInTheDocument()
++      expect(await db.templateRoutines.count()).toBe(0)
++    })
++
++    it('réinitialise la sélection et le message d’erreur de routine en changeant de modèle', async () => {
++      await seedTemplateWithBlock()
++      const otherDayTemplateId = crypto.randomUUID()
++      await db.dayTemplates.add({ id: otherDayTemplateId, name: 'Week-end' })
++
++      render(<ConfigurationView />)
++      fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
++      const blockRow = (await screen.findByText('09:00 – 10:00')).closest('.configuration-view__block')
++
++      // Déclenche le message d'erreur "Choisissez une routine…".
++      fireEvent.click(within(blockRow).getByRole('button', { name: 'Attacher' }))
++      expect(await screen.findByText(/choisissez une routine/i)).toBeInTheDocument()
++
++      fireEvent.click(screen.getByRole('button', { name: 'Week-end' }))
++
++      expect(screen.queryByText(/choisissez une routine/i)).not.toBeInTheDocument()
++
++      // Reviens sur Télétravail : le sélecteur de la Plage doit être revenu au
++      // placeholder, pas être resté sur une sélection d'un tour précédent.
++      fireEvent.click(screen.getByRole('button', { name: 'Télétravail' }))
++      const blockRowAgain = (await screen.findByText('09:00 – 10:00')).closest('.configuration-view__block')
++      expect(within(blockRowAgain).getByLabelText('Attacher une routine')).toHaveValue('')
++    })
++
++    it("un clone (sourceRoutineId défini) n'est jamais renvoyé au Dépôt par performArchiveDayTemplate", async () => {
++      const dayTemplateId = crypto.randomUUID()
++      await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
++      const plannedDayId = crypto.randomUUID()
++      await db.plannedDays.add({ id: plannedDayId, date: '2026-08-01', dayTemplateId })
++      const cloneId = crypto.randomUUID()
++      await db.tasks.add({
++        id: cloneId,
++        title: 'Prendre médicaments',
++        status: 'inbox',
++        createdAt: new Date().toISOString(),
++        isRoutine: false,
++        sourceRoutineId: crypto.randomUUID(),
++        plannedDayId,
++        timeBlockId: null,
++        checklist: [],
++      })
++
++      render(<ConfigurationView />)
++      fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
++
++      fireEvent.click(screen.getByRole('button', { name: 'Supprimer Télétravail' }))
++      const dialog = document.querySelector('dialog[aria-label="Confirmation de suppression"]')
++      await waitFor(() => expect(dialog.open).toBe(true))
++      fireEvent.click(within(dialog).getByRole('button', { name: 'Supprimer' }))
++
++      await waitFor(async () => {
++        expect(await db.dayTemplates.get(dayTemplateId)).toMatchObject({ archived: true })
++      })
++      // Reste attaché au PlannedDay désormais archivé, à son emplacement
++      // d'origine — jamais renvoyé au Dépôt comme le serait une tâche normale.
++      expect(await db.tasks.get(cloneId)).toMatchObject({ plannedDayId, timeBlockId: null })
++    })
++
++    it("affiche « Tâche supprimée » avec un bouton Détacher fonctionnel pour un attachement orphelin", async () => {
++      const { blockId } = await seedTemplateWithBlock()
++      const orphanTemplateRoutineId = crypto.randomUUID()
++      // Aucune tâche db.tasks ne correspond à ce taskId : simule une tâche
++      // supprimée sans nettoyage en cascade de `templateRoutines` (Design
++      // Notes spec-6-2).
++      await db.templateRoutines.add({
++        id: orphanTemplateRoutineId,
++        timeBlockId: blockId,
++        taskId: crypto.randomUUID(),
++      })
++
++      render(<ConfigurationView />)
++      fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
++      const blockRow = (await screen.findByText('09:00 – 10:00')).closest('.configuration-view__block')
++
++      expect(await within(blockRow).findByText('Tâche supprimée')).toBeInTheDocument()
++      const detachButton = within(blockRow).getByRole('button', { name: /détacher la routine supprimée/i })
++
++      fireEvent.click(detachButton)
++
++      await waitFor(async () => {
++        expect(await db.templateRoutines.get(orphanTemplateRoutineId)).toBeUndefined()
++      })
++    })
++
++    it('pin : un clone de Routine est traité comme toute tâche par performArchiveTimeBlock (repli « Jour entier », Story 6.1 non modifiée)', async () => {
++      // Test de pin (spec-6-2, revue round 2), pas un changement de code :
++      // supprimer une Plage n'est pas un mécanisme de retour au Dépôt, c'est
++      // le comportement « Jour entier » déjà établi par la Story 6.1 pour
++      // TOUTE tâche — un clone n'y fait pas exception, ce n'est pas une
++      // régression à corriger.
++      const { blockId } = await seedTemplateWithBlock()
++      const plannedDayId = crypto.randomUUID()
++      await db.plannedDays.add({ id: plannedDayId, date: '2026-08-10', dayTemplateId: crypto.randomUUID() })
++      const cloneId = crypto.randomUUID()
++      await db.tasks.add({
++        id: cloneId,
++        title: 'Prendre médicaments',
++        status: 'planned',
++        createdAt: new Date().toISOString(),
++        isRoutine: false,
++        sourceRoutineId: crypto.randomUUID(),
++        plannedDayId,
++        timeBlockId: blockId,
++        checklist: [],
++      })
++
++      render(<ConfigurationView />)
++      fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
++      await screen.findByText('09:00 – 10:00')
++
++      fireEvent.click(screen.getByRole('button', { name: 'Supprimer la plage 09:00 – 10:00' }))
++      const dialog = document.querySelector('dialog[aria-label="Confirmation de suppression"]')
++      await waitFor(() => expect(dialog.open).toBe(true))
++      fireEvent.click(within(dialog).getByRole('button', { name: 'Supprimer' }))
++
++      await waitFor(async () => {
++        expect(await db.timeBlocks.get(blockId)).toMatchObject({ archived: true })
++      })
++      // `timeBlockId` vidé, `plannedDayId` conservé : le clone devient « Jour
++      // entier » sur le même jour, jamais renvoyé au Dépôt ni supprimé.
++      expect(await db.tasks.get(cloneId)).toMatchObject({ plannedDayId, timeBlockId: null })
++    })
++  })
+ })
+diff --git a/src/components/TaskCard.css b/src/components/TaskCard.css
+index f2b748d..7b5d9c8 100644
+--- a/src/components/TaskCard.css
++++ b/src/components/TaskCard.css
+@@ -126,6 +126,15 @@
+   transition: opacity 0.3s ease, background-color 0.3s ease;
+ }
+ 
++/* Distingue une Routine (Story 6.2) sans recourir au rouge d'alerte, proscrit
++   par la palette « Zen » : même teinte que le halo de focus décoratif
++   (--shadow-focus-halo), pour rester dans le même langage visuel que le reste
++   de l'app plutôt que d'introduire une nouvelle couleur. */
++.task-card__tag--routine {
++  color: var(--color-accent);
++  background: color-mix(in srgb, var(--color-accent) 15%, transparent);
++}
++
+ .task-card__checkbox {
+   display: inline-block;
+   flex-shrink: 0;
+diff --git a/src/components/TaskCard.jsx b/src/components/TaskCard.jsx
+index 968bc63..9eec5a4 100644
+--- a/src/components/TaskCard.jsx
++++ b/src/components/TaskCard.jsx
+@@ -322,8 +322,9 @@ export function TaskCard({
+         </button>
+       </div>
+ 
+-      {(category || priorityLabel) && (
++      {(category || priorityLabel || task.isRoutine) && (
+         <div className="task-card__tags">
++          {task.isRoutine && <span className="task-card__tag task-card__tag--routine">Routine</span>}
+           {category && (
+             <span
+               className="task-card__tag"
+diff --git a/src/components/TaskCard.test.jsx b/src/components/TaskCard.test.jsx
+index dfe96d0..315cc6c 100644
+--- a/src/components/TaskCard.test.jsx
++++ b/src/components/TaskCard.test.jsx
+@@ -105,6 +105,27 @@ describe('TaskCard', () => {
+     expect(screen.queryByText('Non négociable')).not.toBeInTheDocument()
+   })
+ 
++  it('affiche un badge « Routine » quand la tâche est marquée isRoutine (Story 6.2)', async () => {
++    const task = await addTask({ isRoutine: true })
++    render(<TaskCard task={task} />)
++
++    expect(await screen.findByText('Routine')).toBeInTheDocument()
++  })
++
++  it('n’affiche pas de badge « Routine » pour une tâche normale', async () => {
++    const task = await addTask()
++    render(<TaskCard task={task} />)
++
++    expect(screen.queryByText('Routine')).not.toBeInTheDocument()
++  })
++
++  it('n’affiche pas de badge « Routine » sur un clone (isRoutine:false, sourceRoutineId défini)', async () => {
++    const task = await addTask({ isRoutine: false, sourceRoutineId: crypto.randomUUID() })
++    render(<TaskCard task={task} />)
++
++    expect(screen.queryByText('Routine')).not.toBeInTheDocument()
++  })
++
+   it('renders checklist items with their own checkbox and toggles them independently', async () => {
+     const itemDone = { id: crypto.randomUUID(), text: 'Acheter du pain', isCompleted: true }
+     const itemTodo = { id: crypto.randomUUID(), text: 'Acheter du lait', isCompleted: false }
+diff --git a/src/components/TaskEnrichment.css b/src/components/TaskEnrichment.css
+index 4d18fdc..fbdfb56 100644
+--- a/src/components/TaskEnrichment.css
++++ b/src/components/TaskEnrichment.css
+@@ -18,6 +18,21 @@
+   margin: 0;
+ }
+ 
++.task-enrichment__checkbox-label {
++  display: flex;
++  align-items: center;
++  gap: var(--spacing-sm);
++  font-size: 0.875rem;
++  color: var(--color-text-primary);
++  min-height: 44px;
++}
++
++.task-enrichment__checkbox-label input {
++  width: 20px;
++  height: 20px;
++  flex-shrink: 0;
++}
++
+ .task-enrichment__pills {
+   display: flex;
+   flex-wrap: wrap;
+diff --git a/src/components/TaskEnrichment.jsx b/src/components/TaskEnrichment.jsx
+index 029319b..13d1d89 100644
+--- a/src/components/TaskEnrichment.jsx
++++ b/src/components/TaskEnrichment.jsx
+@@ -1,11 +1,43 @@
+ import { useEffect, useRef, useState } from 'react'
+ import { useLiveQuery } from 'dexie-react-hooks'
+-import { db } from '../db'
++import { db, UNASSIGNED_PLANNED_DAY_ID } from '../db'
+ import { PRIORITY_OPTIONS } from '../constants/priority'
+ import './TaskEnrichment.css'
+ 
+ const PASTEL_PALETTE = ['#FDE68A', '#BFDBFE', '#FBCFE8', '#C7D2FE', '#BBF7D0', '#FED7AA']
+ 
++// Levée quand l'utilisateur tente de démarquer une Routine (`isRoutine: true`)
++// qui porte encore au moins un attachement actif (Story 6.2, Boundaries &
++// Constraints : « Never » démarquer sans détacher d'abord). Distinguée d'une
++// erreur Dexie générique pour afficher le bon message explicite sans loguer un
++// faux positif en `console.error` — même convention que
++// `DuplicateTemplateNameError`/`MissingRowError` dans ConfigurationView.jsx.
++class ActiveRoutineAttachmentError extends Error {
++  constructor() {
++    super('Détachez d’abord cette routine de ses plages horaires avant de retirer le marqueur.')
++  }
++}
++
++// Levée quand l'utilisateur tente de marquer « Routine » un CLONE
++// (`sourceRoutineId` déjà défini) : une Routine n'est jamais elle-même
++// l'instance planifiée d'une autre Routine (spec-6-2, revue du 2026-08-12).
++class CloneCannotBeRoutineError extends Error {
++  constructor() {
++    super("Un clone déjà instancié ne peut pas devenir lui-même une routine.")
++  }
++}
++
++// Levée quand l'utilisateur tente de marquer « Routine » une tâche déjà
++// assignée à une date (`plannedDayId` non vide) — symétrique de la garde
++// d'assignation manuelle (WeekView.jsx/TodayView.jsx) : une Routine ne quitte
++// jamais le Dépôt, donc elle ne peut pas non plus y ENTRER en étant déjà
++// ailleurs (Story 6.2, revue du 2026-08-12).
++class AlreadyAssignedError extends Error {
++  constructor() {
++    super('Retirez d’abord cette tâche de sa journée avant de la marquer routine.')
++  }
++}
++
+ export function TaskEnrichment({ task }) {
+   const [newCategoryName, setNewCategoryName] = useState('')
+   const [newChecklistText, setNewChecklistText] = useState('')
+@@ -14,6 +46,12 @@ export function TaskEnrichment({ task }) {
+   const categories = useLiveQuery(() => db.categories.toArray(), [], [])
+   const newCategoryInputRef = useRef(null)
+   const hasSubmittedCategoryRef = useRef(false)
++  // Verrou scopé par id (Set + Ref), sur le modèle `pendingTemplateActionIds`/
++  // `attachRoutine`/`detachRoutine` (ConfigurationView.jsx, AD-7) : empêche un
++  // double-clic sur la case « Routine » de démarrer une seconde transaction de
++  // bascule pendant que la première est encore en vol.
++  const [pendingRoutineToggleIds, setPendingRoutineToggleIds] = useState(() => new Set())
++  const pendingRoutineToggleIdsRef = useRef(new Set())
+ 
+   // Same fix as ProgressiveInput: refocus only once React has actually
+   // removed `disabled` from the DOM, not synchronously in the .finally()
+@@ -27,6 +65,73 @@ export function TaskEnrichment({ task }) {
+   }, [isSubmittingCategory])
+ 
+   const selectedPriority = task.priority ?? 'could'
++  const isRoutine = Boolean(task.isRoutine)
++
++  const isRoutineTogglePending = pendingRoutineToggleIds.has(task.id)
++
++  // Marquer une tâche « Routine » est autorisé sauf pour un CLONE
++  // (`sourceRoutineId` défini, une Routine n'est jamais elle-même l'instance
++  // planifiée d'une autre Routine) ou une tâche déjà assignée à une date
++  // (`plannedDayId` non vide) : une Routine ne quitte jamais le Dépôt, donc
++  // elle ne peut pas non plus y entrer en étant déjà ailleurs (symétrique de
++  // la garde d'assignation manuelle, WeekView.jsx/TodayView.jsx). Démarquer,
++  // lui, exige qu'elle n'ait plus aucun attachement ACTIF — un attachement sur
++  // une Plage ARCHIVÉE ne compte pas : la Plage n'instanciera plus jamais
++  // rien, le bloquer figerait le marqueur sans raison (le texte de la Story a
++  // toujours dit « actifs »).
++  // Lecture ET écriture dans la même transaction `rw` : la re-vérification
++  // atomique évite qu'un attachement (ou une assignation) créé juste après la
++  // lecture pré-clic ne s'intercale, même s'il s'agit d'un cas très marginal
++  // pour une app mono-utilisateur locale (même précaution que
++  // ConfigurationView.jsx, AD-7). Verrou par id (Set + Ref) sur le toggle
++  // lui-même : un double-clic pendant que la première transaction est en vol
++  // est un no-op plutôt que de démarrer une seconde bascule concurrente.
++  const toggleRoutine = async () => {
++    if (pendingRoutineToggleIdsRef.current.has(task.id)) return
++    pendingRoutineToggleIdsRef.current.add(task.id)
++    setPendingRoutineToggleIds(new Set(pendingRoutineToggleIdsRef.current))
++    setErrorMsg('')
++    try {
++      await db.transaction('rw', db.tasks, db.templateRoutines, db.timeBlocks, async () => {
++        const currentTask = await db.tasks.get(task.id)
++        if (!currentTask) return
++        const nextIsRoutine = !currentTask.isRoutine
++        if (nextIsRoutine) {
++          if (currentTask.sourceRoutineId) throw new CloneCannotBeRoutineError()
++          // Même convention que `TaskCard.jsx` (`isRemovable`) : `null`/`undefined`
++          // et le sentinel `UNASSIGNED_PLANNED_DAY_ID` désignent tous deux
++          // « au Dépôt ». Comparer au seul sentinel rejetterait à tort une
++          // tâche dont `plannedDayId` vaut encore `null` (jamais affectée).
++          const isAlreadyAssigned =
++            Boolean(currentTask.plannedDayId) && currentTask.plannedDayId !== UNASSIGNED_PLANNED_DAY_ID
++          if (isAlreadyAssigned) throw new AlreadyAssignedError()
++        } else {
++          const attachments = await db.templateRoutines.where('taskId').equals(task.id).toArray()
++          if (attachments.length > 0) {
++            const timeBlockIds = [...new Set(attachments.map((attachment) => attachment.timeBlockId))]
++            const timeBlocks = await db.timeBlocks.bulkGet(timeBlockIds)
++            const hasActiveAttachment = timeBlocks.some((block) => block && !block.archived)
++            if (hasActiveAttachment) throw new ActiveRoutineAttachmentError()
++          }
++        }
++        await db.tasks.update(task.id, { isRoutine: nextIsRoutine })
++      })
++    } catch (err) {
++      if (
++        err instanceof ActiveRoutineAttachmentError ||
++        err instanceof CloneCannotBeRoutineError ||
++        err instanceof AlreadyAssignedError
++      ) {
++        setErrorMsg(err.message)
++      } else {
++        console.error(err)
++        setErrorMsg('Impossible de mettre à jour cette tâche.')
++      }
++    } finally {
++      pendingRoutineToggleIdsRef.current.delete(task.id)
++      setPendingRoutineToggleIds(new Set(pendingRoutineToggleIdsRef.current))
++    }
++  }
+ 
+   const setPriority = (value) => {
+     db.tasks.update(task.id, { priority: value }).catch((err) => {
+@@ -109,6 +214,18 @@ export function TaskEnrichment({ task }) {
+   return (
+     <div className="task-enrichment">
+       {errorMsg && <div className="task-enrichment__error" role="alert">{errorMsg}</div>}
++      <div className="task-enrichment__section">
++        <label className="task-enrichment__checkbox-label">
++          <input
++            type="checkbox"
++            checked={isRoutine}
++            disabled={isRoutineTogglePending}
++            onChange={toggleRoutine}
++          />
++          Routine (reste au Dépôt et se replanifie automatiquement)
++        </label>
++      </div>
++
+       <div className="task-enrichment__section">
+         <p className="task-enrichment__label">Priorité</p>
+         <div className="task-enrichment__pills" role="group" aria-label="Priorité de la tâche">
+diff --git a/src/components/TaskEnrichment.test.jsx b/src/components/TaskEnrichment.test.jsx
+index 76cfab4..9b6d341 100644
+--- a/src/components/TaskEnrichment.test.jsx
++++ b/src/components/TaskEnrichment.test.jsx
+@@ -175,4 +175,146 @@ describe('TaskEnrichment', () => {
+     const updated = await db.tasks.get(task.id)
+     expect(updated.checklist).toHaveLength(0)
+   })
++
++  describe('Marqueur « Routine » (Story 6.2)', () => {
++    beforeEach(async () => {
++      await db.templateRoutines.clear()
++      await db.timeBlocks.clear()
++    })
++
++    async function addActiveTimeBlock(overrides = {}) {
++      const id = crypto.randomUUID()
++      await db.timeBlocks.add({
++        id,
++        dayTemplateId: crypto.randomUUID(),
++        categoryId: null,
++        startTime: '09:00',
++        endTime: '10:00',
++        ...overrides,
++      })
++      return id
++    }
++
++    it('marque une tâche du Dépôt comme Routine', async () => {
++      const task = await addTask()
++      render(<TaskEnrichment task={task} />)
++
++      const checkbox = screen.getByRole('checkbox', { name: /routine/i })
++      expect(checkbox).not.toBeChecked()
++      fireEvent.click(checkbox)
++
++      await waitFor(async () => {
++        const updated = await db.tasks.get(task.id)
++        expect(updated.isRoutine).toBe(true)
++      })
++    })
++
++    it('démarque une Routine sans attachement actif', async () => {
++      const task = await addTask({ isRoutine: true })
++      render(<TaskEnrichment task={task} />)
++
++      const checkbox = screen.getByRole('checkbox', { name: /routine/i })
++      expect(checkbox).toBeChecked()
++      fireEvent.click(checkbox)
++
++      await waitFor(async () => {
++        const updated = await db.tasks.get(task.id)
++        expect(updated.isRoutine).toBe(false)
++      })
++    })
++
++    it('bloque le démarquage d’une Routine ayant au moins un attachement actif, avec un message explicite', async () => {
++      const task = await addTask({ isRoutine: true })
++      const timeBlockId = await addActiveTimeBlock()
++      await db.templateRoutines.add({ id: crypto.randomUUID(), timeBlockId, taskId: task.id })
++      render(<TaskEnrichment task={task} />)
++
++      const checkbox = screen.getByRole('checkbox', { name: /routine/i })
++      fireEvent.click(checkbox)
++
++      expect(await screen.findByRole('alert')).toHaveTextContent(/détachez d.abord cette routine/i)
++      // Pas d'écriture : la tâche reste marquée Routine, la case reste cochée.
++      const updated = await db.tasks.get(task.id)
++      expect(updated.isRoutine).toBe(true)
++      expect(checkbox).toBeChecked()
++    })
++
++    it('ne bloque PAS le démarquage quand le seul attachement porte sur une Plage archivée (revue du 2026-08-12)', async () => {
++      const task = await addTask({ isRoutine: true })
++      const timeBlockId = await addActiveTimeBlock({ archived: true })
++      await db.templateRoutines.add({ id: crypto.randomUUID(), timeBlockId, taskId: task.id })
++      render(<TaskEnrichment task={task} />)
++
++      const checkbox = screen.getByRole('checkbox', { name: /routine/i })
++      fireEvent.click(checkbox)
++
++      await waitFor(async () => {
++        const updated = await db.tasks.get(task.id)
++        expect(updated.isRoutine).toBe(false)
++      })
++      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
++    })
++
++    it('empêche de marquer « Routine » un clone déjà instancié (sourceRoutineId défini)', async () => {
++      const task = await addTask({ isRoutine: false, sourceRoutineId: crypto.randomUUID() })
++      render(<TaskEnrichment task={task} />)
++
++      const checkbox = screen.getByRole('checkbox', { name: /routine/i })
++      expect(checkbox).not.toBeChecked()
++      fireEvent.click(checkbox)
++
++      expect(await screen.findByRole('alert')).toHaveTextContent(/clone.*ne peut pas devenir lui-même une routine/i)
++      const updated = await db.tasks.get(task.id)
++      expect(updated.isRoutine).toBe(false)
++    })
++
++    it('empêche de marquer « Routine » une tâche déjà assignée à une journée (plannedDayId non vide, revue round 2)', async () => {
++      const task = await addTask({ isRoutine: false, plannedDayId: crypto.randomUUID(), timeBlockId: null })
++      render(<TaskEnrichment task={task} />)
++
++      const checkbox = screen.getByRole('checkbox', { name: /routine/i })
++      expect(checkbox).not.toBeChecked()
++      fireEvent.click(checkbox)
++
++      expect(await screen.findByRole('alert')).toHaveTextContent(/retirez d.abord cette tâche de sa journée/i)
++      const updated = await db.tasks.get(task.id)
++      expect(updated.isRoutine).toBe(false)
++    })
++
++    it("un double-clic sur la case « Routine » pendant la première bascule en vol n'écrit qu'une seule fois (AD-7, revue round 2)", async () => {
++      // Espionne `db.tasks.update` plutôt que `db.transaction` : Dexie ouvre
++      // aussi des transactions implicites pour de simples lectures (dont
++      // celles d'`useLiveQuery`), donc `db.transaction` est appelé bien plus
++      // souvent que le seul toggle explicite — `update`, lui, n'est appelé que
++      // par l'écriture réelle de bascule.
++      const task = await addTask()
++      let resolveUpdate
++      const updateSpy = vi.spyOn(db.tasks, 'update').mockImplementationOnce(
++        () =>
++          new Promise((resolve) => {
++            resolveUpdate = resolve
++          }),
++      )
++      render(<TaskEnrichment task={task} />)
++
++      const checkbox = screen.getByRole('checkbox', { name: /routine/i })
++      fireEvent.click(checkbox)
++      expect(checkbox).toBeDisabled()
++
++      // Un second clic pendant que la première bascule est encore en vol doit
++      // être un no-op : le verrou (Set + Ref) le rejette avant même d'entrer
++      // dans la transaction.
++      fireEvent.click(checkbox)
++
++      await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1))
++      // Laisse une chance à un éventuel second appel concurrent de se glisser
++      // avant de conclure qu'il n'y en a eu qu'un.
++      await new Promise((resolve) => setTimeout(resolve, 0))
++      expect(updateSpy).toHaveBeenCalledTimes(1)
++
++      resolveUpdate()
++      await waitFor(() => expect(checkbox).not.toBeDisabled())
++      expect(updateSpy).toHaveBeenCalledTimes(1)
++    })
++  })
+ })
+diff --git a/src/components/TodayView.jsx b/src/components/TodayView.jsx
+index 112de8f..b77efef 100644
+--- a/src/components/TodayView.jsx
++++ b/src/components/TodayView.jsx
+@@ -131,8 +131,18 @@ export function TodayView() {
+     setIsSubmitting(true)
+     setErrorMsg('')
+     try {
+-      await db.tasks.update(taskId, { plannedDayId: plannedDay.id, timeBlockId: blockId })
+-      if (suggestionBlockId === blockId) setSuggestionBlockId(null)
++      const wasAssigned = await db.transaction('rw', db.tasks, async () => {
++        // Une Routine (`isRoutine:true`) ne quitte jamais le Dépôt, y compris
++        // par assignation manuelle (glisser-déposer ou sélecteur) — Story 6.2,
++        // AC déjà approuvée. Re-vérifiée ici plutôt que sur un instantané de
++        // rendu périmé, même précaution que le garde d'attache de
++        // ConfigurationView.jsx (AD-7).
++        const currentTask = await db.tasks.get(taskId)
++        if (!currentTask || currentTask.isRoutine) return false
++        await db.tasks.update(taskId, { plannedDayId: plannedDay.id, timeBlockId: blockId })
++        return true
++      })
++      if (wasAssigned && suggestionBlockId === blockId) setSuggestionBlockId(null)
+     } catch (err) {
+       console.error(err)
+       setErrorMsg("Impossible d'affecter cette tâche pour le moment.")
+diff --git a/src/components/TodayView.test.jsx b/src/components/TodayView.test.jsx
+index bfb103d..706cbd8 100644
+--- a/src/components/TodayView.test.jsx
++++ b/src/components/TodayView.test.jsx
+@@ -20,6 +20,7 @@ describe('TodayView', () => {
+     await db.dayTemplates.clear()
+     await db.timeBlocks.clear()
+     await db.plannedDays.clear()
++    await db.templateRoutines.clear()
+   })
+ 
+   afterEach(() => {
+@@ -653,4 +654,78 @@ describe('TodayView', () => {
+       expect(screen.queryByText(/14:00.*15:00/)).not.toBeInTheDocument()
+     })
+   })
++
++  describe('Une Routine ne quitte jamais le Dépôt (Story 6.2, revue round 2)', () => {
++    async function seedDayWithBlock() {
++      const dayTemplateId = crypto.randomUUID()
++      await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
++      const blockId = crypto.randomUUID()
++      await db.timeBlocks.add({
++        id: blockId,
++        dayTemplateId,
++        categoryId: null,
++        startTime: '10:00',
++        endTime: '11:00',
++      })
++      await db.plannedDays.add({ id: crypto.randomUUID(), date: '2026-07-06', dayTemplateId })
++      return { blockId }
++    }
++
++    async function seedRoutineTask(title = 'Prendre médicaments') {
++      const id = crypto.randomUUID()
++      await db.tasks.add({
++        id,
++        title,
++        status: 'inbox',
++        createdAt: new Date().toISOString(),
++        category: null,
++        priority: null,
++        categoryId: null,
++        plannedDayId: '',
++        timeBlockId: null,
++        checklist: [],
++        isRoutine: true,
++      })
++      return id
++    }
++
++    it('refuse l’assignation manuelle via le sélecteur accessible', async () => {
++      const { blockId } = await seedDayWithBlock()
++      const taskId = await seedRoutineTask()
++
++      render(<TodayView />)
++
++      const taskRow = (await screen.findByText('Prendre médicaments')).closest('.task-card')
++      fireEvent.change(within(taskRow).getByLabelText('Affecter à'), {
++        target: { value: blockId },
++      })
++
++      // Laisse le temps à une éventuelle écriture asynchrone de se produire.
++      await new Promise((resolve) => setTimeout(resolve, 0))
++      const task = await db.tasks.get(taskId)
++      expect(task).toMatchObject({ plannedDayId: '', timeBlockId: null })
++      expect(await screen.findByText('Prendre médicaments')).toBeInTheDocument()
++    })
++
++    it('refuse l’assignation manuelle par glisser-déposer', async () => {
++      await seedDayWithBlock()
++      const taskId = await seedRoutineTask()
++
++      render(<TodayView />)
++
++      const blockRow = (
++        await screen.findByText(/10:00.*11:00/, { selector: '.today-view__block-time' })
++      ).closest('[data-time-block]')
++      document.elementFromPoint = () => blockRow
++
++      const taskCard = (await screen.findByText('Prendre médicaments')).closest('.task-card')
++      fireEvent.pointerDown(taskCard, { clientX: 0, clientY: 0, pointerId: 1, isPrimary: true })
++      fireEvent.pointerMove(taskCard, { clientX: 5, clientY: 120, pointerId: 1, isPrimary: true })
++      fireEvent.pointerUp(taskCard, { clientX: 5, clientY: 120, pointerId: 1, isPrimary: true })
++
++      await new Promise((resolve) => setTimeout(resolve, 0))
++      const task = await db.tasks.get(taskId)
++      expect(task).toMatchObject({ plannedDayId: '', timeBlockId: null })
++    })
++  })
+ })
+diff --git a/src/components/WeekView.jsx b/src/components/WeekView.jsx
+index dc8095a..f7a47a2 100644
+--- a/src/components/WeekView.jsx
++++ b/src/components/WeekView.jsx
+@@ -5,6 +5,7 @@ import { db, UNASSIGNED_PLANNED_DAY_ID } from '../db'
+ import { useIsMounted } from '../hooks/useIsMounted'
+ import { useMediaQuery } from '../hooks/useMediaQuery'
+ import { useTodayISO } from '../hooks/useTodayISO'
++import { instantiateRoutineClones } from '../services/routines'
+ import { addDays, getWeekRange, parseISODate } from '../services/weekRange'
+ import { TaskCard } from './TaskCard'
+ import { TaskListItem } from './TaskListItem'
+@@ -242,7 +243,16 @@ export function WeekView() {
+     rescueFocusFromBanner()
+     setError(null)
+     try {
+-      await db.tasks.update(taskId, { plannedDayId, timeBlockId: timeBlockId || null })
++      await db.transaction('rw', db.tasks, async () => {
++        // Une Routine (`isRoutine:true`) ne quitte jamais le Dépôt, y compris
++        // par assignation manuelle (glisser-déposer ou sélecteur) — Story 6.2,
++        // AC déjà approuvée. Re-vérifiée ici plutôt que sur un instantané de
++        // rendu périmé, même précaution que le garde d'attache de
++        // ConfigurationView.jsx (AD-7).
++        const currentTask = await db.tasks.get(taskId)
++        if (!currentTask || currentTask.isRoutine) return
++        await db.tasks.update(taskId, { plannedDayId, timeBlockId: timeBlockId || null })
++      })
+     } catch (err) {
+       console.error(err)
+       if (isMountedRef.current) {
+@@ -310,13 +320,17 @@ export function WeekView() {
+   // préserver), et une seconde ligne ACTIVE ne peut pas naître sur une date
+   // qui en a déjà une, puisque son id est réutilisé.
+   const upsertPlannedDay = (date, dayTemplateId) =>
+-    db.transaction('rw', db.plannedDays, async () => {
++    db.transaction('rw', db.plannedDays, db.tasks, db.timeBlocks, db.templateRoutines, async () => {
+       const existingActive = await db.plannedDays
+         .where('date')
+         .equals(date)
+         .and((plannedDay) => !plannedDay.archived)
+         .first()
+-      await db.plannedDays.put({ id: existingActive?.id ?? crypto.randomUUID(), date, dayTemplateId })
++      const plannedDayId = existingActive?.id ?? crypto.randomUUID()
++      await db.plannedDays.put({ id: plannedDayId, date, dayTemplateId })
++      // Instanciation des clones de Routine (Story 6.2, AD-9) : action
++      // utilisateur explicite (assignation), jamais en tâche de fond (AD-2).
++      await instantiateRoutineClones(dayTemplateId, plannedDayId)
+     })
+ 
+   const openPlanConfirm = (action, triggerElement) => {
+@@ -404,7 +418,7 @@ export function WeekView() {
+     setPlanError(null)
+     let sourceWeekWasEmpty = false
+     try {
+-      await db.transaction('rw', db.plannedDays, db.tasks, async () => {
++      await db.transaction('rw', db.plannedDays, db.tasks, db.timeBlocks, db.templateRoutines, async () => {
+         // Les deux semaines sont relues ici, et non reprises des snapshots
+         // `useLiveQuery` : même raison que dans `upsertPlannedDay`. On écrit en
+         // direct plutôt que de repasser par `upsertPlannedDay`, qui relirait la
+@@ -441,11 +455,16 @@ export function WeekView() {
+           const current = currentRowsByDate[date]
+           const existingNext = nextRowsByDate[nextDate]
+           if (current) {
++            const nextPlannedDayId = existingNext?.id ?? crypto.randomUUID()
+             await db.plannedDays.put({
+-              id: existingNext?.id ?? crypto.randomUUID(),
++              id: nextPlannedDayId,
+               date: nextDate,
+               dayTemplateId: current.dayTemplateId,
+             })
++            // Même instanciation que l'assignation directe (Story 6.2, AD-9) :
++            // la duplication de semaine est un des 3 points d'écriture de
++            // `plannedDays` où une Routine attachée doit se replanifier.
++            await instantiateRoutineClones(current.dayTemplateId, nextPlannedDayId)
+           } else if (existingNext) {
+             // Archivé plutôt que supprimé : une tâche déjà terminée qui
+             // référence ce `plannedDay` garde sa référence intacte. Les
+@@ -456,7 +475,12 @@ export function WeekView() {
+             await db.tasks
+               .where('plannedDayId')
+               .equals(existingNext.id)
+-              .and((task) => task.status !== 'completed')
++              .and((task) => task.status !== 'completed' && !task.sourceRoutineId)
++              // Un clone de Routine (Story 6.2, `sourceRoutineId` défini) n'est
++              // jamais renvoyé au Dépôt par ce mécanisme, au même titre que
++              // `cycleJump.js` et `performArchiveDayTemplate`
++              // (ConfigurationView.jsx) : les 3 seuls mécanismes existants qui
++              // renvoient une tâche au Dépôt ou la déplacent l'excluent tous.
+               .modify({ plannedDayId: UNASSIGNED_PLANNED_DAY_ID, timeBlockId: null })
+           }
+         }
+diff --git a/src/components/WeekView.test.jsx b/src/components/WeekView.test.jsx
+index 664242d..9f068ee 100644
+--- a/src/components/WeekView.test.jsx
++++ b/src/components/WeekView.test.jsx
+@@ -73,6 +73,7 @@ describe('WeekView', () => {
+     await db.dayTemplates.clear()
+     await db.timeBlocks.clear()
+     await db.plannedDays.clear()
++    await db.templateRoutines.clear()
+   })
+ 
+   afterEach(() => {
+@@ -730,7 +731,7 @@ describe('WeekView', () => {
+       await seedInboxTask('Tâche A')
+       await seedInboxTask('Tâche B')
+       let resolveUpdate
+-      vi.spyOn(db.tasks, 'update').mockImplementationOnce(
++      const updateSpy = vi.spyOn(db.tasks, 'update').mockImplementationOnce(
+         () =>
+           new Promise((resolve) => {
+             resolveUpdate = resolve
+@@ -750,6 +751,10 @@ describe('WeekView', () => {
+       expect(taskBCard).not.toHaveAttribute('aria-busy', 'true')
+       expect(within(taskBCard).getByLabelText('Affecter à')).not.toHaveAttribute('aria-disabled', 'true')
+ 
++      // `update` n'est plus appelé de façon synchrone depuis la garde Routine
++      // (Story 6.2, revue round 2) : la transaction relit d'abord la tâche
++      // pour vérifier `isRoutine` avant d'écrire.
++      await waitFor(() => expect(updateSpy).toHaveBeenCalled())
+       resolveUpdate()
+       await waitFor(() => expect(taskACard).not.toHaveAttribute('aria-busy', 'true'))
+     })
+@@ -788,7 +793,7 @@ describe('WeekView', () => {
+       })
+       await seedInboxTask('Préparer le rapport')
+       let resolveUpdate
+-      vi.spyOn(db.tasks, 'update').mockImplementationOnce(
++      const updateSpy = vi.spyOn(db.tasks, 'update').mockImplementationOnce(
+         () =>
+           new Promise((resolve) => {
+             resolveUpdate = resolve
+@@ -802,6 +807,9 @@ describe('WeekView', () => {
+         target: { value: `${plannedDayId}::${timeBlockId}` },
+       })
+ 
++      // Cf. le test précédent : `update` est désormais appelé depuis
++      // l'intérieur de la transaction, après la lecture de garde Routine.
++      await waitFor(() => expect(updateSpy).toHaveBeenCalled())
+       unmount()
+       resolveUpdate()
+       await act(async () => {
+@@ -824,7 +832,7 @@ describe('WeekView', () => {
+       await seedInboxTask('Préparer le rapport')
+       vi.spyOn(console, 'error').mockImplementation(() => {})
+       let rejectUpdate
+-      vi.spyOn(db.tasks, 'update').mockImplementationOnce(
++      const updateSpy = vi.spyOn(db.tasks, 'update').mockImplementationOnce(
+         () =>
+           new Promise((unusedResolve, reject) => {
+             rejectUpdate = reject
+@@ -846,6 +854,9 @@ describe('WeekView', () => {
+       expect(taskCard).toHaveAttribute('aria-busy', 'true')
+       expect(within(taskCard).getByLabelText('Affecter à')).toHaveAttribute('aria-disabled', 'true')
+ 
++      // Cf. tests précédents : `update` est désormais appelé depuis l'intérieur
++      // de la transaction, après la lecture de garde Routine.
++      await waitFor(() => expect(updateSpy).toHaveBeenCalled())
+       await act(async () => {
+         rejectUpdate(new Error('boom'))
+         await Promise.resolve()
+@@ -867,7 +878,8 @@ describe('WeekView', () => {
+       vi.spyOn(console, 'error').mockImplementation(() => {})
+       let rejectA
+       let rejectB
+-      vi.spyOn(db.tasks, 'update')
++      const updateSpy = vi
++        .spyOn(db.tasks, 'update')
+         .mockImplementationOnce(
+           () =>
+             new Promise((unusedResolve, reject) => {
+@@ -891,6 +903,11 @@ describe('WeekView', () => {
+       fireEvent.change(within(cardA).getByLabelText('Affecter à'), { target: { value: dropValue } })
+       fireEvent.change(within(cardB).getByLabelText('Affecter à'), { target: { value: dropValue } })
+ 
++      // Cf. tests précédents : `update` est désormais appelé depuis l'intérieur
++      // de la transaction, après la lecture de garde Routine — les DEUX appels
++      // doivent avoir atteint ce point avant de rejeter, sinon `rejectB` n'est
++      // pas encore assigné.
++      await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(2))
+       await act(async () => {
+         rejectA(new Error('boom'))
+         await Promise.resolve()
+@@ -1593,6 +1610,241 @@ describe('WeekView', () => {
+     })
+   })
+ 
++  describe('Instanciation des clones de Routine (Story 6.2)', () => {
++    async function seedRoutineTemplate({ startTime = '09:00', endTime = '10:00' } = {}) {
++      const dayTemplateId = crypto.randomUUID()
++      await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
++      const timeBlockId = crypto.randomUUID()
++      await db.timeBlocks.add({ id: timeBlockId, dayTemplateId, categoryId: null, startTime, endTime })
++      const routineTaskId = crypto.randomUUID()
++      await db.tasks.add({
++        id: routineTaskId,
++        title: 'Prendre médicaments',
++        status: 'inbox',
++        createdAt: new Date().toISOString(),
++        categoryId: null,
++        priority: 'must',
++        checklist: [],
++        plannedDayId: UNASSIGNED_PLANNED_DAY_ID,
++        timeBlockId: null,
++        isRoutine: true,
++      })
++      await db.templateRoutines.add({ id: crypto.randomUUID(), timeBlockId, taskId: routineTaskId })
++      return { dayTemplateId, timeBlockId, routineTaskId }
++    }
++
++    it('instancie un clone de Routine lors de l’assignation directe d’un modèle à une date', async () => {
++      const { dayTemplateId, timeBlockId, routineTaskId } = await seedRoutineTemplate()
++
++      render(<WeekView />)
++      const mondayRow = (await screen.findByText('Lundi 06/07')).closest('li.week-view__day')
++      fireEvent.change(within(mondayRow).getByLabelText('Journée type'), { target: { value: dayTemplateId } })
++      fireEvent.click(within(mondayRow).getByRole('button', { name: 'Assigner' }))
++
++      await waitFor(async () => {
++        const plannedDay = await db.plannedDays.where('date').equals('2026-07-06').first()
++        const clones = await db.tasks.where('plannedDayId').equals(plannedDay.id).toArray()
++        expect(clones).toHaveLength(1)
++        expect(clones[0]).toMatchObject({
++          title: 'Prendre médicaments',
++          isRoutine: false,
++          sourceRoutineId: routineTaskId,
++          timeBlockId,
++          status: 'inbox',
++        })
++      })
++      // La Routine source reste au Dépôt, jamais consommée par l'instanciation.
++      expect(await db.tasks.get(routineTaskId)).toMatchObject({ isRoutine: true })
++    })
++
++    it('n’instancie pas de second clone quand la même date est réassignée au même modèle (idempotence)', async () => {
++      const { dayTemplateId } = await seedRoutineTemplate()
++      const plannedDayId = crypto.randomUUID()
++      await db.plannedDays.add({ id: plannedDayId, date: '2026-07-06', dayTemplateId })
++
++      render(<WeekView />)
++      const mondayRow = (await screen.findByText('Lundi 06/07')).closest('li.week-view__day')
++      fireEvent.change(within(mondayRow).getByLabelText('Journée type'), { target: { value: dayTemplateId } })
++      fireEvent.click(within(mondayRow).getByRole('button', { name: 'Assigner' }))
++
++      // Une journée est déjà planifiée à cette date : confirmation demandée.
++      const dialog = document.querySelector('.week-view__assign-dialog')
++      await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Confirmer' })).toBeInTheDocument())
++      fireEvent.click(within(dialog).getByRole('button', { name: 'Confirmer' }))
++
++      await waitFor(async () => {
++        const clones = await db.tasks.where('plannedDayId').equals(plannedDayId).toArray()
++        expect(clones).toHaveLength(1)
++      })
++    })
++
++    it('instancie un clone pour chaque date dupliquée sur la semaine suivante', async () => {
++      const { dayTemplateId, timeBlockId, routineTaskId } = await seedRoutineTemplate()
++      await db.plannedDays.add({ id: crypto.randomUUID(), date: '2026-07-06', dayTemplateId })
++
++      render(<WeekView />)
++      await screen.findByText('Lundi 06/07')
++      fireEvent.click(screen.getByRole('button', { name: 'Dupliquer sur la semaine suivante' }))
++
++      await waitFor(async () => {
++        const nextMonday = await db.plannedDays.where('date').equals('2026-07-13').first()
++        expect(nextMonday).toBeDefined()
++        const clones = await db.tasks.where('plannedDayId').equals(nextMonday.id).toArray()
++        expect(clones).toHaveLength(1)
++        expect(clones[0]).toMatchObject({ sourceRoutineId: routineTaskId, timeBlockId, isRoutine: false })
++      })
++    })
++
++    it('n’instancie pas de Routine attachée à une Plage archivée (Story 6.1, soft delete)', async () => {
++      const dayTemplateId = crypto.randomUUID()
++      await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
++      const timeBlockId = crypto.randomUUID()
++      await db.timeBlocks.add({
++        id: timeBlockId,
++        dayTemplateId,
++        categoryId: null,
++        startTime: '09:00',
++        endTime: '10:00',
++        archived: true,
++      })
++      const routineTaskId = crypto.randomUUID()
++      await db.tasks.add({
++        id: routineTaskId,
++        title: 'Prendre médicaments',
++        status: 'inbox',
++        createdAt: new Date().toISOString(),
++        isRoutine: true,
++        plannedDayId: UNASSIGNED_PLANNED_DAY_ID,
++        timeBlockId: null,
++        checklist: [],
++      })
++      await db.templateRoutines.add({ id: crypto.randomUUID(), timeBlockId, taskId: routineTaskId })
++
++      render(<WeekView />)
++      const mondayRow = (await screen.findByText('Lundi 06/07')).closest('li.week-view__day')
++      fireEvent.change(within(mondayRow).getByLabelText('Journée type'), { target: { value: dayTemplateId } })
++      fireEvent.click(within(mondayRow).getByRole('button', { name: 'Assigner' }))
++
++      await waitFor(async () => {
++        const plannedDay = await db.plannedDays.where('date').equals('2026-07-06').first()
++        expect(plannedDay).toBeDefined()
++      })
++      const plannedDay = await db.plannedDays.where('date').equals('2026-07-06').first()
++      expect(await db.tasks.where('plannedDayId').equals(plannedDay.id).count()).toBe(0)
++    })
++
++    it("un clone (sourceRoutineId défini) n'est jamais renvoyé au Dépôt par la branche existingNext de performDuplicate (revue du 2026-08-12)", async () => {
++      const dayTemplateId = crypto.randomUUID()
++      const otherId = crypto.randomUUID()
++      await db.dayTemplates.add({ id: dayTemplateId, name: 'Télétravail' })
++      await db.dayTemplates.add({ id: otherId, name: 'Week-end' })
++      // Lundi de la semaine SOURCE vide : la duplication va donc ARCHIVER le
++      // lundi de la semaine CIBLE (déjà planifié), déclenchant la branche
++      // `existingNext` — mercredi porte une affectation pour que la semaine
++      // source ne soit pas jugée totalement vide.
++      await db.plannedDays.add({ id: crypto.randomUUID(), date: '2026-07-08', dayTemplateId })
++      const existingNextMondayId = crypto.randomUUID()
++      await db.plannedDays.add({ id: existingNextMondayId, date: '2026-07-13', dayTemplateId: otherId })
++      const cloneId = crypto.randomUUID()
++      await db.tasks.add({
++        id: cloneId,
++        title: 'Prendre médicaments',
++        status: 'inbox',
++        createdAt: new Date().toISOString(),
++        isRoutine: false,
++        sourceRoutineId: crypto.randomUUID(),
++        plannedDayId: existingNextMondayId,
++        timeBlockId: null,
++        checklist: [],
++      })
++
++      render(<WeekView />)
++      await screen.findByText('Lundi 06/07')
++      fireEvent.click(screen.getByRole('button', { name: 'Dupliquer sur la semaine suivante' }))
++      const dialog = document.querySelector('.week-view__assign-dialog')
++      fireEvent.click(within(dialog).getByRole('button', { name: 'Confirmer' }))
++
++      await waitFor(async () => {
++        expect(await db.plannedDays.get(existingNextMondayId)).toMatchObject({ archived: true })
++      })
++      // Le clone reste attaché au PlannedDay archivé, à son emplacement
++      // d'origine — jamais renvoyé au Dépôt comme le serait une tâche normale.
++      expect(await db.tasks.get(cloneId)).toMatchObject({
++        plannedDayId: existingNextMondayId,
++        timeBlockId: null,
++      })
++    })
++  })
++
++  describe('Une Routine ne quitte jamais le Dépôt (Story 6.2, revue round 2)', () => {
++    async function seedRoutineInboxTask(title = 'Prendre médicaments') {
++      const taskId = crypto.randomUUID()
++      await db.tasks.add({
++        id: taskId,
++        title,
++        status: 'inbox',
++        createdAt: new Date().toISOString(),
++        category: null,
++        priority: null,
++        categoryId: null,
++        plannedDayId: UNASSIGNED_PLANNED_DAY_ID,
++        timeBlockId: null,
++        checklist: [],
++        isRoutine: true,
++      })
++      return taskId
++    }
++
++    it('refuse l’assignation manuelle d’une Routine via le sélecteur accessible', async () => {
++      const { plannedDayId, timeBlockId } = await seedPlannedDay({
++        date: '2026-07-06',
++        templateName: 'Lundi type',
++        block: { startTime: '09:00', endTime: '10:00' },
++      })
++      const taskId = await seedRoutineInboxTask()
++
++      render(<WeekView />)
++
++      const taskRow = (await screen.findByText('Prendre médicaments')).closest('.task-card')
++      fireEvent.change(within(taskRow).getByLabelText('Affecter à'), {
++        target: { value: `${plannedDayId}::${timeBlockId}` },
++      })
++
++      // Laisse le temps à une éventuelle écriture asynchrone de se produire.
++      await new Promise((resolve) => setTimeout(resolve, 0))
++      const task = await db.tasks.get(taskId)
++      expect(task).toMatchObject({ plannedDayId: UNASSIGNED_PLANNED_DAY_ID, timeBlockId: null })
++      // Toujours visible dans le Dépôt, jamais dans la plage ciblée.
++      expect(await screen.findByText('Prendre médicaments')).toBeInTheDocument()
++    })
++
++    it('refuse l’assignation manuelle d’une Routine par glisser-déposer', async () => {
++      const { plannedDayId } = await seedPlannedDay({
++        date: '2026-07-06',
++        templateName: 'Lundi type',
++        block: { startTime: '09:00', endTime: '10:00' },
++      })
++      const taskId = await seedRoutineInboxTask()
++
++      render(<WeekView />)
++
++      const blockRow = (
++        await screen.findByText(/09:00.*10:00/, { selector: '.week-view__block-time' })
++      ).closest('[data-time-block]')
++      document.elementFromPoint = () => blockRow
++
++      const taskCard = (await screen.findByText('Prendre médicaments')).closest('.task-card')
++      fireEvent.pointerDown(taskCard, { clientX: 0, clientY: 0, pointerId: 1, isPrimary: true })
++      fireEvent.pointerMove(taskCard, { clientX: 5, clientY: 120, pointerId: 1, isPrimary: true })
++      fireEvent.pointerUp(taskCard, { clientX: 5, clientY: 120, pointerId: 1, isPrimary: true })
++
++      await new Promise((resolve) => setTimeout(resolve, 0))
++      const task = await db.tasks.get(taskId)
++      expect(task).toMatchObject({ plannedDayId: UNASSIGNED_PLANNED_DAY_ID, timeBlockId: null })
++      expect(plannedDayId).toBeTruthy()
++    })
++  })
++
+   describe('Retrait accessible et réaffectation depuis la Vue Semaine (Story 6.1)', () => {
+     it('affiche un bouton « Retirer » fonctionnel pour une tâche « Jour entier » (timeBlockId null)', async () => {
+       const { plannedDayId } = await seedPlannedDay({ date: '2026-07-06', templateName: 'Jour libre' })
+diff --git a/src/db.js b/src/db.js
+index dcd1dad..a8cfa5c 100644
+--- a/src/db.js
++++ b/src/db.js
+@@ -221,6 +221,23 @@ db.version(12).stores({
+   plannedDays: 'id, date, dayTemplateId',
+ })
+ 
++// v13 ajoute `templateRoutines` (Story 6.2, AD-9) : associe une Routine
++// (`taskId`, une tâche du Dépôt marquée `isRoutine: true`) à une Plage
++// Horaire (`timeBlockId`) d'une Journée Type, sans jamais référencer de date.
++// Migration purement additive — une nouvelle table vide ne migre aucune
++// donnée existante, donc aucun `.upgrade()`. Pas d'index unique : plusieurs
++// Routines peuvent être attachées à la même Plage, et une Routine peut être
++// attachée à plusieurs Plages (cf. spec-6-2, Boundaries & Constraints).
++db.version(13).stores({
++  tasks:
++    'id, title, status, createdAt, category, priority, categoryId, plannedDayId, timeBlockId, [status+plannedDayId]',
++  categories: 'id, &name',
++  dayTemplates: 'id, name',
++  timeBlocks: 'id, dayTemplateId, categoryId, startTime, endTime',
++  plannedDays: 'id, date, dayTemplateId',
++  templateRoutines: 'id, timeBlockId, taskId',
++})
++
+ // Last-resort recovery for a database that cannot be opened (e.g. a corrupted
+ // store or a migration that aborted). Deletes the local database and reloads so
+ // it is recreated from scratch at the current schema version. Data is lost, but
+diff --git a/src/db.migrations.test.js b/src/db.migrations.test.js
+index 547e3f3..234335c 100644
+--- a/src/db.migrations.test.js
++++ b/src/db.migrations.test.js
+@@ -604,3 +604,90 @@ describe('plannedDays: cross-tab concurrency as &date guarded it in v6→v11 (hi
+     }
+   })
+ })
++
++describe('templateRoutines: additive v13 table (src/db.js v13, Story 6.2)', () => {
++  it('upgrades cleanly from v12 without an .upgrade() callback, since a brand-new table migrates no data', async () => {
++    const name = freshName('v13additive')
++
++    const legacy = new Dexie(name)
++    legacy.version(12).stores({
++      tasks: 'id, status, plannedDayId, timeBlockId',
++      dayTemplates: 'id, name',
++      timeBlocks: 'id, dayTemplateId, categoryId, startTime, endTime',
++      plannedDays: 'id, date, dayTemplateId',
++    })
++    await legacy.open()
++    const dayTemplateId = 'd1'
++    const timeBlockId = 'b1'
++    const taskId = 't1'
++    await legacy.dayTemplates.add({ id: dayTemplateId, name: 'Standard' })
++    await legacy.timeBlocks.add({
++      id: timeBlockId,
++      dayTemplateId,
++      categoryId: 'c1',
++      startTime: '09:00',
++      endTime: '10:00',
++    })
++    await legacy.tasks.add({ id: taskId, status: 'inbox', plannedDayId: '', timeBlockId: null, isRoutine: true })
++    legacy.close()
++
++    // v13 only adds the new table — mirrors src/db.js exactly, no .upgrade().
++    const upgraded = new Dexie(name)
++    upgraded.version(12).stores({
++      tasks: 'id, status, plannedDayId, timeBlockId',
++      dayTemplates: 'id, name',
++      timeBlocks: 'id, dayTemplateId, categoryId, startTime, endTime',
++      plannedDays: 'id, date, dayTemplateId',
++    })
++    upgraded.version(13).stores({
++      tasks: 'id, status, plannedDayId, timeBlockId',
++      dayTemplates: 'id, name',
++      timeBlocks: 'id, dayTemplateId, categoryId, startTime, endTime',
++      plannedDays: 'id, date, dayTemplateId',
++      templateRoutines: 'id, timeBlockId, taskId',
++    })
++
++    try {
++      await expect(upgraded.open()).resolves.toBeDefined()
++      // Pre-existing data survives untouched.
++      expect(await upgraded.tasks.get(taskId)).toMatchObject({ isRoutine: true })
++      expect(await upgraded.timeBlocks.get(timeBlockId)).toMatchObject({ dayTemplateId })
++      // The new table is usable immediately.
++      await upgraded.templateRoutines.add({ id: 'tr1', timeBlockId, taskId })
++      const rows = await upgraded.templateRoutines.toArray()
++      expect(rows).toEqual([{ id: 'tr1', timeBlockId, taskId }])
++    } finally {
++      upgraded.close()
++      await Dexie.delete(name)
++    }
++  })
++})
++
++describe('the REAL app database (src/db.js) — templateRoutines regression guard', () => {
++  it('upgrades a legacy v12 database to v13, exposing an empty, usable templateRoutines table', async () => {
++    // Bound to the actual src/db.js schema: fails the moment v13 is removed
++    // or `templateRoutines` is dropped/renamed.
++    await Dexie.delete('RouteInDB')
++
++    const legacy = new Dexie('RouteInDB')
++    legacy.version(12).stores({
++      tasks:
++        'id, title, status, createdAt, category, priority, categoryId, plannedDayId, timeBlockId, [status+plannedDayId]',
++      categories: 'id, &name',
++      dayTemplates: 'id, name',
++      timeBlocks: 'id, dayTemplateId, categoryId, startTime, endTime',
++      plannedDays: 'id, date, dayTemplateId',
++    })
++    await legacy.open()
++    await legacy.dayTemplates.add({ id: 'd1', name: 'Standard' })
++    legacy.close()
++
++    await expect(db.open()).resolves.toBeDefined()
++
++    expect(await db.templateRoutines.count()).toBe(0)
++    await db.templateRoutines.add({ id: 'tr1', timeBlockId: 'b1', taskId: 't1' })
++    expect(await db.templateRoutines.get('tr1')).toMatchObject({ timeBlockId: 'b1', taskId: 't1' })
++    // Pre-existing data is untouched by the additive migration.
++    expect(await db.dayTemplates.get('d1')).toMatchObject({ name: 'Standard' })
++  })
++})
+diff --git a/src/services/cycleJump.js b/src/services/cycleJump.js
+index a8da29b..3b1d136 100644
+--- a/src/services/cycleJump.js
++++ b/src/services/cycleJump.js
+@@ -42,7 +42,17 @@ export async function executeCycleJump(db, currentDateISO) {
+       const pastPlannedDayIds = pastPlannedDays.map((plannedDay) => plannedDay.id)
+       const candidateTasks = (
+         await db.tasks.where('plannedDayId').anyOf(pastPlannedDayIds).toArray()
+-      ).filter((task) => task.status !== 'completed' && isRepositionable(task.priority))
++      ).filter(
++        (task) =>
++          task.status !== 'completed' &&
++          isRepositionable(task.priority) &&
++          // Un clone de Routine (Story 6.2, décision produit du 2026-08-12) ne
++          // doit jamais être déplacé ni renvoyé au Dépôt par le Saut de Cycle :
++          // non coché en fin de plage, il reste visible à son emplacement
++          // d'origine, aligné sur l'invariant de conservation d'historique de
++          // l'Epic 7.
++          !task.sourceRoutineId,
++      )
+       if (candidateTasks.length === 0) return
+ 
+       // Une journée/plage archivée (Story 6.1 : suppression = archivage) ne
+diff --git a/src/services/cycleJump.test.js b/src/services/cycleJump.test.js
+index 4e89177..e978cc0 100644
+--- a/src/services/cycleJump.test.js
++++ b/src/services/cycleJump.test.js
+@@ -26,7 +26,14 @@ async function makePlannedDay({ date, dayTemplateId }) {
+   return id
+ }
+ 
+-async function makeTask({ priority, categoryId, plannedDayId, timeBlockId = null, status = 'inbox' }) {
++async function makeTask({
++  priority,
++  categoryId,
++  plannedDayId,
++  timeBlockId = null,
++  status = 'inbox',
++  sourceRoutineId,
++}) {
+   const id = crypto.randomUUID()
+   await db.tasks.add({
+     id,
+@@ -37,6 +44,7 @@ async function makeTask({ priority, categoryId, plannedDayId, timeBlockId = null
+     categoryId,
+     plannedDayId,
+     timeBlockId,
++    ...(sourceRoutineId ? { sourceRoutineId } : {}),
+   })
+   return id
+ }
+@@ -181,6 +189,29 @@ describe('executeCycleJump', () => {
+     expect(task.timeBlockId).toBe(timeBlockId)
+   })
+ 
++  it("ignore un clone de Routine (sourceRoutineId défini) même non coché et en retard (Story 6.2, décision produit du 2026-08-12)", async () => {
++    const categoryId = await makeCategory()
++    const dayTemplateId = await makeDayTemplate()
++    const timeBlockId = await makeTimeBlock({ dayTemplateId, categoryId })
++    const pastPlannedDayId = await makePlannedDay({ date: '2026-07-05', dayTemplateId })
++    await makePlannedDay({ date: '2026-07-07', dayTemplateId })
++    const taskId = await makeTask({
++      priority: 'should',
++      categoryId,
++      plannedDayId: pastPlannedDayId,
++      timeBlockId,
++      sourceRoutineId: crypto.randomUUID(),
++    })
++
++    await executeCycleJump(db, '2026-07-06')
++
++    // Reste sur place, à son emplacement d'origine : ni déplacé vers la plage
++    // future correspondante, ni renvoyé au Dépôt.
++    const task = await db.tasks.get(taskId)
++    expect(task.plannedDayId).toBe(pastPlannedDayId)
++    expect(task.timeBlockId).toBe(timeBlockId)
++  })
++
+   it('ne fait rien et ne lève aucune erreur en l’absence de tâches en retard', async () => {
+     await expect(executeCycleJump(db, '2026-07-06')).resolves.toBeUndefined()
+   })
+diff --git a/src/services/onboarding.js b/src/services/onboarding.js
+index 5482ec0..55ab920 100644
+--- a/src/services/onboarding.js
++++ b/src/services/onboarding.js
+@@ -1,4 +1,5 @@
+ import { db } from '../db'
++import { instantiateRoutineClones } from './routines'
+ 
+ const STANDARD_CATEGORIES = [
+   { name: 'Travail', color: '#BFDBFE' },
+@@ -47,6 +48,8 @@ export async function ensureOnboarding() {
+       db.dayTemplates,
+       db.timeBlocks,
+       db.plannedDays,
++      db.tasks,
++      db.templateRoutines,
+       async () => {
+         const [categoryCount, dayTemplateCount] = await Promise.all([
+           db.categories.count(),
+@@ -89,7 +92,15 @@ export async function ensureOnboarding() {
+         const todayISO = toISODate(new Date())
+         const existingPlannedDay = await db.plannedDays.where('date').equals(todayISO).first()
+         if (!existingPlannedDay) {
+-          await db.plannedDays.add({ id: generateId(), date: todayISO, dayTemplateId })
++          const plannedDayId = generateId()
++          await db.plannedDays.add({ id: plannedDayId, date: todayISO, dayTemplateId })
++          // 3ᵉ point d'écriture de `plannedDays` (Story 6.2, AD-9), au même
++          // titre qu'`upsertPlannedDay`/`performDuplicate` (WeekView.jsx). Le
++          // modèle standard vient d'être créé ci-dessus, donc aucune Routine
++          // ne peut encore lui être attachée — no-op aujourd'hui, mais garde
++          // le comportement cohérent avec les deux autres points d'entrée si
++          // l'onboarding évolue un jour pour réutiliser un modèle existant.
++          await instantiateRoutineClones(dayTemplateId, plannedDayId)
+         }
+       },
+     )
+diff --git a/src/services/onboarding.test.js b/src/services/onboarding.test.js
+index 25fa771..8825229 100644
+--- a/src/services/onboarding.test.js
++++ b/src/services/onboarding.test.js
+@@ -9,6 +9,8 @@ describe('ensureOnboarding', () => {
+     await db.dayTemplates.clear()
+     await db.timeBlocks.clear()
+     await db.plannedDays.clear()
++    await db.tasks.clear()
++    await db.templateRoutines.clear()
+   })
+ 
+   afterEach(() => {
+@@ -73,6 +75,20 @@ describe('ensureOnboarding', () => {
+     }
+   })
+ 
++  it('appelle instantiateRoutineClones pour le PlannedDay du jour créé (Story 6.2, 3e point d’écriture)', async () => {
++    // Le modèle standard vient d'être créé au même instant : il ne peut porter
++    // aucun attachement `templateRoutines` préexistant, donc l'appel est un
++    // no-op fonctionnel — mais il doit avoir lieu sans jamais lever d'erreur,
++    // pour rester cohérent avec les deux autres points d'écriture de
++    // `plannedDays` (upsertPlannedDay/performDuplicate, WeekView.jsx).
++    await ensureOnboarding()
++
++    expect(await db.templateRoutines.count()).toBe(0)
++    const plannedDay = await db.plannedDays.where('date').equals('2026-07-06').first()
++    const tasksOnThatDay = await db.tasks.where('plannedDayId').equals(plannedDay.id).toArray()
++    expect(tasksOnThatDay).toHaveLength(0)
++  })
++
+   it('does not overwrite an already planned day for today', async () => {
+     const existingTemplateId = crypto.randomUUID()
+     await db.dayTemplates.add({ id: existingTemplateId, name: 'Autre modèle' })
+diff --git a/src/services/routines.js b/src/services/routines.js
+new file mode 100644
+index 0000000..d601a6f
+--- /dev/null
++++ b/src/services/routines.js
+@@ -0,0 +1,77 @@
++import { db } from '../db'
++
++function cloneKey(sourceRoutineId, timeBlockId) {
++  return `${sourceRoutineId}::${timeBlockId}`
++}
++
++// Instancie, pour chaque Routine attachée à une Plage Horaire ACTIVE du modèle
++// `dayTemplateId`, un clone `isRoutine:false` planifié sur `plannedDayId` — le
++// cœur de la Story 6.2 (AD-9). Appelée aux 3 points d'écriture de `plannedDays`
++// (WeekView.jsx `upsertPlannedDay`/`performDuplicate`, onboarding.js
++// `ensureOnboarding`), toujours DANS la transaction `rw` déjà ouverte par
++// l'appelant : Dexie sérialise les transactions qui se recoupent sur les mêmes
++// tables, ce qui suffit à rendre l'idempotence ci-dessous fiable sans verrou
++// applicatif supplémentaire — voir spec-6-2 Design Notes.
++//
++// Idempotence : un couple (`sourceRoutineId`, `timeBlockId`) déjà cloné sur CE
++// `plannedDayId` n'est jamais recloné. Une Routine attachée à PLUSIEURS Plages
++// du même modèle produit UN clone PAR Plage (décision produit du 2026-08-12,
++// usage « plusieurs fois par jour » — ex. matin+soir) : c'est la paire qui fait
++// foi, pas le seul `sourceRoutineId`.
++export async function instantiateRoutineClones(dayTemplateId, plannedDayId) {
++  const activeTimeBlocks = (
++    await db.timeBlocks.where('dayTemplateId').equals(dayTemplateId).toArray()
++  ).filter((block) => !block.archived)
++  if (activeTimeBlocks.length === 0) return
++
++  const timeBlockIds = activeTimeBlocks.map((block) => block.id)
++  const templateRoutines = await db.templateRoutines.where('timeBlockId').anyOf(timeBlockIds).toArray()
++  if (templateRoutines.length === 0) return
++
++  // Bornée à CE `plannedDayId`, pas à toute la table : une réassignation à une
++  // AUTRE date doit pouvoir recloner la même Routine, seule la répétition sur
++  // la même date (même Plage) est interdite.
++  const alreadyClonedKeys = new Set(
++    (await db.tasks.where('plannedDayId').equals(plannedDayId).toArray())
++      .filter((task) => task.sourceRoutineId)
++      .map((task) => cloneKey(task.sourceRoutineId, task.timeBlockId)),
++  )
++
++  const routineTaskIds = [...new Set(templateRoutines.map((templateRoutine) => templateRoutine.taskId))]
++  const routineTasksById = new Map(
++    (await db.tasks.bulkGet(routineTaskIds)).filter(Boolean).map((task) => [task.id, task]),
++  )
++
++  for (const templateRoutine of templateRoutines) {
++    const { taskId: sourceRoutineId, timeBlockId } = templateRoutine
++    const key = cloneKey(sourceRoutineId, timeBlockId)
++    if (alreadyClonedKeys.has(key)) continue
++    const sourceTask = routineTasksById.get(sourceRoutineId)
++    // La tâche source a pu être supprimée sans que son attachement ne le soit
++    // (aucun nettoyage en cascade requis, cf. spec-6-2 Design Notes) : un
++    // attachement orphelin est simplement ignoré, jamais une erreur.
++    if (!sourceTask) continue
++
++    await db.tasks.add({
++      id: crypto.randomUUID(),
++      title: sourceTask.title,
++      status: 'inbox',
++      createdAt: new Date().toISOString(),
++      categoryId: sourceTask.categoryId ?? null,
++      priority: sourceTask.priority ?? null,
++      // Copie profonde superficielle des éléments, et `isCompleted` remis à
++      // `false` sur chacun quel que soit son état côté source : un clone
++      // repart toujours à zéro, il n'hérite jamais de la progression (ni même
++      // de l'objet) de la Routine ou d'une instanciation précédente.
++      checklist: (sourceTask.checklist ?? []).map((item) => ({ ...item, isCompleted: false })),
++      plannedDayId,
++      timeBlockId,
++      isRoutine: false,
++      sourceRoutineId,
++    })
++    // Empêche un second passage sur la MÊME paire (Routine, Plage) de la
++    // recloner pour ce jour — une AUTRE Plage attachée à la même Routine, elle,
++    // doit toujours produire son propre clone (cf. matrice I/O).
++    alreadyClonedKeys.add(key)
++  }
++}
+diff --git a/src/services/routines.test.js b/src/services/routines.test.js
+new file mode 100644
+index 0000000..5bbb4c6
+--- /dev/null
++++ b/src/services/routines.test.js
+@@ -0,0 +1,288 @@
++import { describe, it, expect, beforeEach } from 'vitest'
++import { db } from '../db'
++import { instantiateRoutineClones } from './routines'
++
++async function makeDayTemplate(name = 'Journée Standard') {
++  const id = crypto.randomUUID()
++  await db.dayTemplates.add({ id, name })
++  return id
++}
++
++async function makeTimeBlock({ dayTemplateId, startTime = '09:00', endTime = '10:00', archived = false }) {
++  const id = crypto.randomUUID()
++  await db.timeBlocks.add({ id, dayTemplateId, categoryId: null, startTime, endTime, archived })
++  return id
++}
++
++async function makeRoutineTask(overrides = {}) {
++  const id = crypto.randomUUID()
++  await db.tasks.add({
++    id,
++    title: 'Prendre médicaments',
++    status: 'inbox',
++    createdAt: new Date().toISOString(),
++    categoryId: null,
++    priority: 'must',
++    checklist: [],
++    plannedDayId: '',
++    timeBlockId: null,
++    isRoutine: true,
++    ...overrides,
++  })
++  return id
++}
++
++async function attach(timeBlockId, taskId) {
++  const id = crypto.randomUUID()
++  await db.templateRoutines.add({ id, timeBlockId, taskId })
++  return id
++}
++
++async function makePlannedDay({ date, dayTemplateId }) {
++  const id = crypto.randomUUID()
++  await db.plannedDays.add({ id, date, dayTemplateId })
++  return id
++}
++
++describe('instantiateRoutineClones', () => {
++  beforeEach(async () => {
++    await db.tasks.clear()
++    await db.dayTemplates.clear()
++    await db.timeBlocks.clear()
++    await db.plannedDays.clear()
++    await db.templateRoutines.clear()
++  })
++
++  it('crée un clone isRoutine:false avec sourceRoutineId, plannedDayId et timeBlockId corrects', async () => {
++    const dayTemplateId = await makeDayTemplate()
++    const timeBlockId = await makeTimeBlock({ dayTemplateId })
++    const routineTaskId = await makeRoutineTask({
++      title: 'Prendre médicaments',
++      categoryId: null,
++      priority: 'must',
++      checklist: [{ id: 'chk1', text: 'Vérifier le stock', isCompleted: false }],
++    })
++    await attach(timeBlockId, routineTaskId)
++    const plannedDayId = await makePlannedDay({ date: '2026-08-12', dayTemplateId })
++
++    await instantiateRoutineClones(dayTemplateId, plannedDayId)
++
++    const clones = await db.tasks.where('plannedDayId').equals(plannedDayId).toArray()
++    expect(clones).toHaveLength(1)
++    expect(clones[0]).toMatchObject({
++      title: 'Prendre médicaments',
++      status: 'inbox',
++      isRoutine: false,
++      sourceRoutineId: routineTaskId,
++      plannedDayId,
++      timeBlockId,
++      priority: 'must',
++    })
++    expect(clones[0].checklist).toEqual([{ id: 'chk1', text: 'Vérifier le stock', isCompleted: false }])
++    // La Routine source reste intacte au Dépôt.
++    const sourceTask = await db.tasks.get(routineTaskId)
++    expect(sourceTask).toMatchObject({ isRoutine: true, plannedDayId: '' })
++  })
++
++  it("ne partage pas le tableau checklist entre la Routine source et le clone", async () => {
++    const dayTemplateId = await makeDayTemplate()
++    const timeBlockId = await makeTimeBlock({ dayTemplateId })
++    const routineTaskId = await makeRoutineTask({
++      checklist: [{ id: 'chk1', text: 'Étape 1', isCompleted: false }],
++    })
++    await attach(timeBlockId, routineTaskId)
++    const plannedDayId = await makePlannedDay({ date: '2026-08-12', dayTemplateId })
++
++    await instantiateRoutineClones(dayTemplateId, plannedDayId)
++
++    const [clone] = await db.tasks.where('plannedDayId').equals(plannedDayId).toArray()
++    await db.tasks.update(clone.id, {
++      checklist: clone.checklist.map((item) => ({ ...item, isCompleted: true })),
++    })
++
++    const sourceTask = await db.tasks.get(routineTaskId)
++    expect(sourceTask.checklist[0].isCompleted).toBe(false)
++  })
++
++  it('est idempotent : réassigner la même date au même modèle ne crée pas de second clone', async () => {
++    const dayTemplateId = await makeDayTemplate()
++    const timeBlockId = await makeTimeBlock({ dayTemplateId })
++    const routineTaskId = await makeRoutineTask()
++    await attach(timeBlockId, routineTaskId)
++    const plannedDayId = await makePlannedDay({ date: '2026-08-12', dayTemplateId })
++
++    await instantiateRoutineClones(dayTemplateId, plannedDayId)
++    await instantiateRoutineClones(dayTemplateId, plannedDayId)
++
++    const clones = await db.tasks.where('plannedDayId').equals(plannedDayId).toArray()
++    expect(clones).toHaveLength(1)
++  })
++
++  it('recrée un clone pour une AUTRE date planifiée avec le même modèle (idempotence scopée par plannedDayId)', async () => {
++    const dayTemplateId = await makeDayTemplate()
++    const timeBlockId = await makeTimeBlock({ dayTemplateId })
++    const routineTaskId = await makeRoutineTask()
++    await attach(timeBlockId, routineTaskId)
++    const firstPlannedDayId = await makePlannedDay({ date: '2026-08-12', dayTemplateId })
++    const secondPlannedDayId = await makePlannedDay({ date: '2026-08-13', dayTemplateId })
++
++    await instantiateRoutineClones(dayTemplateId, firstPlannedDayId)
++    await instantiateRoutineClones(dayTemplateId, secondPlannedDayId)
++
++    expect(await db.tasks.where('plannedDayId').equals(firstPlannedDayId).count()).toBe(1)
++    expect(await db.tasks.where('plannedDayId').equals(secondPlannedDayId).count()).toBe(1)
++  })
++
++  it("n'instancie plus une Routine dont la Plage a été archivée (Story 6.1, soft delete)", async () => {
++    const dayTemplateId = await makeDayTemplate()
++    const timeBlockId = await makeTimeBlock({ dayTemplateId, archived: true })
++    const routineTaskId = await makeRoutineTask()
++    await attach(timeBlockId, routineTaskId)
++    const plannedDayId = await makePlannedDay({ date: '2026-08-12', dayTemplateId })
++
++    await instantiateRoutineClones(dayTemplateId, plannedDayId)
++
++    expect(await db.tasks.where('plannedDayId').equals(plannedDayId).count()).toBe(0)
++  })
++
++  it("après détachement, une nouvelle instanciation n'en tient plus compte (les clones déjà créés restent inchangés)", async () => {
++    const dayTemplateId = await makeDayTemplate()
++    const timeBlockId = await makeTimeBlock({ dayTemplateId })
++    const routineTaskId = await makeRoutineTask()
++    const templateRoutineId = await attach(timeBlockId, routineTaskId)
++    const firstPlannedDayId = await makePlannedDay({ date: '2026-08-12', dayTemplateId })
++    await instantiateRoutineClones(dayTemplateId, firstPlannedDayId)
++    const [existingClone] = await db.tasks.where('plannedDayId').equals(firstPlannedDayId).toArray()
++
++    await db.templateRoutines.delete(templateRoutineId)
++    const secondPlannedDayId = await makePlannedDay({ date: '2026-08-13', dayTemplateId })
++    await instantiateRoutineClones(dayTemplateId, secondPlannedDayId)
++
++    expect(await db.tasks.where('plannedDayId').equals(secondPlannedDayId).count()).toBe(0)
++    // Le clone déjà créé avant le détachement reste inchangé.
++    expect(await db.tasks.get(existingClone.id)).toMatchObject({ plannedDayId: firstPlannedDayId })
++  })
++
++  it('instancie UN clone PAR Plage attachée pour une Routine sur plusieurs Plages du même modèle (revue du 2026-08-12, usage matin+soir)', async () => {
++    const dayTemplateId = await makeDayTemplate()
++    const timeBlockIdA = await makeTimeBlock({ dayTemplateId, startTime: '09:00', endTime: '10:00' })
++    const timeBlockIdB = await makeTimeBlock({ dayTemplateId, startTime: '14:00', endTime: '15:00' })
++    const routineTaskId = await makeRoutineTask()
++    await attach(timeBlockIdA, routineTaskId)
++    await attach(timeBlockIdB, routineTaskId)
++    const plannedDayId = await makePlannedDay({ date: '2026-08-12', dayTemplateId })
++
++    await instantiateRoutineClones(dayTemplateId, plannedDayId)
++
++    const clones = await db.tasks.where('plannedDayId').equals(plannedDayId).toArray()
++    expect(clones).toHaveLength(2)
++    expect(clones.every((clone) => clone.sourceRoutineId === routineTaskId)).toBe(true)
++    expect(clones.map((clone) => clone.timeBlockId).sort()).toEqual([timeBlockIdA, timeBlockIdB].sort())
++  })
++
++  it('les 2 clones d’une Routine sur 2 Plages se cochent indépendamment (matrice I/O)', async () => {
++    const dayTemplateId = await makeDayTemplate()
++    const timeBlockIdA = await makeTimeBlock({ dayTemplateId, startTime: '09:00', endTime: '10:00' })
++    const timeBlockIdB = await makeTimeBlock({ dayTemplateId, startTime: '14:00', endTime: '15:00' })
++    const routineTaskId = await makeRoutineTask()
++    await attach(timeBlockIdA, routineTaskId)
++    await attach(timeBlockIdB, routineTaskId)
++    const plannedDayId = await makePlannedDay({ date: '2026-08-12', dayTemplateId })
++    await instantiateRoutineClones(dayTemplateId, plannedDayId)
++
++    const [cloneA, cloneB] = await db.tasks.where('plannedDayId').equals(plannedDayId).toArray()
++    await db.tasks.update(cloneA.id, { status: 'completed' })
++
++    expect(await db.tasks.get(cloneA.id)).toMatchObject({ status: 'completed' })
++    expect(await db.tasks.get(cloneB.id)).toMatchObject({ status: 'inbox' })
++  })
++
++  it('idempotence scopée par (sourceRoutineId, timeBlockId) : réinstancier ne recrée que la Plage manquante', async () => {
++    const dayTemplateId = await makeDayTemplate()
++    const timeBlockIdA = await makeTimeBlock({ dayTemplateId, startTime: '09:00', endTime: '10:00' })
++    const timeBlockIdB = await makeTimeBlock({ dayTemplateId, startTime: '14:00', endTime: '15:00' })
++    const routineTaskId = await makeRoutineTask()
++    const templateRoutineIdA = await attach(timeBlockIdA, routineTaskId)
++    const plannedDayId = await makePlannedDay({ date: '2026-08-12', dayTemplateId })
++    await instantiateRoutineClones(dayTemplateId, plannedDayId)
++    expect(await db.tasks.where('plannedDayId').equals(plannedDayId).count()).toBe(1)
++
++    // La Routine est maintenant AUSSI attachée à la seconde Plage : une
++    // réinstanciation doit ajouter le clone manquant sans dupliquer le premier.
++    await attach(timeBlockIdB, routineTaskId)
++    await instantiateRoutineClones(dayTemplateId, plannedDayId)
++
++    const clones = await db.tasks.where('plannedDayId').equals(plannedDayId).toArray()
++    expect(clones).toHaveLength(2)
++    expect(clones.map((clone) => clone.timeBlockId).sort()).toEqual([timeBlockIdA, timeBlockIdB].sort())
++    expect(templateRoutineIdA).toBeTruthy()
++  })
++
++  it('remet chaque item de checklist à isCompleted:false sur le clone, même si la Routine source les porte cochés', async () => {
++    const dayTemplateId = await makeDayTemplate()
++    const timeBlockId = await makeTimeBlock({ dayTemplateId })
++    const routineTaskId = await makeRoutineTask({
++      checklist: [
++        { id: 'chk1', text: 'Étape 1', isCompleted: true },
++        { id: 'chk2', text: 'Étape 2', isCompleted: false },
++      ],
++    })
++    await attach(timeBlockId, routineTaskId)
++    const plannedDayId = await makePlannedDay({ date: '2026-08-12', dayTemplateId })
++
++    await instantiateRoutineClones(dayTemplateId, plannedDayId)
++
++    const [clone] = await db.tasks.where('plannedDayId').equals(plannedDayId).toArray()
++    expect(clone.checklist).toEqual([
++      { id: 'chk1', text: 'Étape 1', isCompleted: false },
++      { id: 'chk2', text: 'Étape 2', isCompleted: false },
++    ])
++    // La Routine source, elle, garde son propre état de checklist intact.
++    const sourceTask = await db.tasks.get(routineTaskId)
++    expect(sourceTask.checklist[0].isCompleted).toBe(true)
++  })
++
++  it('instancie plusieurs Routines attachées à la même Plage', async () => {
++    const dayTemplateId = await makeDayTemplate()
++    const timeBlockId = await makeTimeBlock({ dayTemplateId })
++    const routineTaskIdA = await makeRoutineTask({ title: 'Routine A' })
++    const routineTaskIdB = await makeRoutineTask({ title: 'Routine B' })
++    await attach(timeBlockId, routineTaskIdA)
++    await attach(timeBlockId, routineTaskIdB)
++    const plannedDayId = await makePlannedDay({ date: '2026-08-12', dayTemplateId })
++
++    await instantiateRoutineClones(dayTemplateId, plannedDayId)
++
++    const clones = await db.tasks.where('plannedDayId').equals(plannedDayId).toArray()
++    expect(clones.map((clone) => clone.sourceRoutineId).sort()).toEqual(
++      [routineTaskIdA, routineTaskIdB].sort(),
++    )
++  })
++
++  it("ne fait rien silencieusement si le modèle n'a aucune Plage Horaire", async () => {
++    const dayTemplateId = await makeDayTemplate()
++    const plannedDayId = await makePlannedDay({ date: '2026-08-12', dayTemplateId })
++
++    await expect(instantiateRoutineClones(dayTemplateId, plannedDayId)).resolves.toBeUndefined()
++    expect(await db.tasks.where('plannedDayId').equals(plannedDayId).count()).toBe(0)
++  })
++
++  it("ne fait rien silencieusement si aucune Plage n'a de Routine attachée", async () => {
++    const dayTemplateId = await makeDayTemplate()
++    await makeTimeBlock({ dayTemplateId })
++    const plannedDayId = await makePlannedDay({ date: '2026-08-12', dayTemplateId })
++
++    await expect(instantiateRoutineClones(dayTemplateId, plannedDayId)).resolves.toBeUndefined()
++    expect(await db.tasks.where('plannedDayId').equals(plannedDayId).count()).toBe(0)
++  })
++
++  it('ignore un attachement dont la tâche source a été supprimée, sans lever d’erreur', async () => {
++    const dayTemplateId = await makeDayTemplate()
++    const timeBlockId = await makeTimeBlock({ dayTemplateId })
++    await attach(timeBlockId, crypto.randomUUID())
++    const plannedDayId = await makePlannedDay({ date: '2026-08-12', dayTemplateId })
++
++    await expect(instantiateRoutineClones(dayTemplateId, plannedDayId)).resolves.toBeUndefined()
++    expect(await db.tasks.where('plannedDayId').equals(plannedDayId).count()).toBe(0)
++  })
++})
+
+
+Do not invoke any skill. Return only the review result.

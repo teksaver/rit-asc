@@ -126,6 +126,15 @@
   transition: opacity 0.3s ease, background-color 0.3s ease;
 }
 
+/* Distingue une Routine (Story 6.2) sans recourir au rouge d'alerte, proscrit
+   par la palette « Zen » : même teinte que le halo de focus décoratif
+   (--shadow-focus-halo), pour rester dans le même langage visuel que le reste
+   de l'app plutôt que d'introduire une nouvelle couleur. */
+.task-card__tag--routine {
+  color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 15%, transparent);
+}
+
 .task-card__checkbox {
   display: inline-block;
   flex-shrink: 0;

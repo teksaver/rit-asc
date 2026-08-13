@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { db, UNASSIGNED_PLANNED_DAY_ID } from '../db'
 import { useTodayISO } from '../hooks/useTodayISO'
 import { ensureOnboarding } from '../services/onboarding'
+import { ROUTINE_STAYS_IN_DEPOT_MSG } from '../services/routines'
 import { suggestTasksForBlock } from '../services/suggestionEngine'
 import { TaskCard } from './TaskCard'
 import './TodayView.css'
@@ -39,8 +40,23 @@ export function TodayView() {
     }
   }, [])
 
+  // Un `plannedDay` archivé (Story 6.1 : suppression d'une Journée Type =
+  // archivage, pas suppression physique) doit se comporter exactement comme
+  // avant le soft delete, quand la ligne était supprimée — traité comme
+  // "aucune journée planifiée aujourd'hui", pas comme une journée valide.
+  // Le filtre porte sur la COLLECTION, avant `.first()`, et pas sur son
+  // résultat : depuis que `&date` est tombé en v12 (cf. db.js), une date
+  // supprimée puis replanifiée porte deux lignes — une archivée et une
+  // active — et un `.first()` non filtré peut rendre l'archivée, ce qui
+  // masquerait la journée réellement planifiée du jour.
   const plannedDay = useLiveQuery(
-    () => db.plannedDays.where('date').equals(todayISO).first().then((result) => result ?? null),
+    () =>
+      db.plannedDays
+        .where('date')
+        .equals(todayISO)
+        .and((day) => !day.archived)
+        .first()
+        .then((result) => result ?? null),
     [todayISO],
   )
   const dayTemplate = useLiveQuery(
@@ -84,9 +100,9 @@ export function TodayView() {
 
   const sortedTimeBlocks = useMemo(
     () =>
-      [...timeBlocks].sort((a, b) =>
-        a.startTime < b.startTime ? -1 : a.startTime > b.startTime ? 1 : 0,
-      ),
+      timeBlocks
+        .filter((block) => !block.archived)
+        .sort((a, b) => (a.startTime < b.startTime ? -1 : a.startTime > b.startTime ? 1 : 0)),
     [timeBlocks],
   )
   const timeBlockIds = useMemo(() => new Set(sortedTimeBlocks.map((block) => block.id)), [sortedTimeBlocks])
@@ -116,8 +132,24 @@ export function TodayView() {
     setIsSubmitting(true)
     setErrorMsg('')
     try {
-      await db.tasks.update(taskId, { plannedDayId: plannedDay.id, timeBlockId: blockId })
-      if (suggestionBlockId === blockId) setSuggestionBlockId(null)
+      // Trois issues distinctes, là où `wasAssigned` n'en distinguait que deux :
+      // un refus de la garde Routine doit s'expliquer à l'utilisateur (comme
+      // tous les autres gardes de la Story 6.2), alors qu'une tâche introuvable
+      // n'a rien à dire (sa carte a disparu du rendu, elle n'existe plus).
+      const outcome = await db.transaction('rw', db.tasks, async () => {
+        // Une Routine (`isRoutine:true`) ne quitte jamais le Dépôt, y compris
+        // par assignation manuelle (glisser-déposer ou sélecteur) — Story 6.2,
+        // AC déjà approuvée. Re-vérifiée ici plutôt que sur un instantané de
+        // rendu périmé, même précaution que le garde d'attache de
+        // ConfigurationView.jsx (AD-7).
+        const currentTask = await db.tasks.get(taskId)
+        if (!currentTask) return 'missing'
+        if (currentTask.isRoutine) return 'refused-routine'
+        await db.tasks.update(taskId, { plannedDayId: plannedDay.id, timeBlockId: blockId })
+        return 'assigned'
+      })
+      if (outcome === 'refused-routine') setErrorMsg(ROUTINE_STAYS_IN_DEPOT_MSG)
+      if (outcome === 'assigned' && suggestionBlockId === blockId) setSuggestionBlockId(null)
     } catch (err) {
       console.error(err)
       setErrorMsg("Impossible d'affecter cette tâche pour le moment.")

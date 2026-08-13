@@ -448,7 +448,129 @@ describe('the REAL app database (src/db.js) — categories/dayTemplates unique n
   })
 })
 
-describe('plannedDays: cross-tab concurrency guarded by &date (src/db.js:44)', () => {
+describe('plannedDays: dropping the unique &date index for soft delete (src/db.js v12)', () => {
+  it('REFUSES an active row on a date already held by an archived row while &date is still unique', async () => {
+    // The situation v12 exists to unblock: deleting a planned day archives it
+    // (Story 6.1 soft delete) instead of erasing it, but a Dexie unique index
+    // spans the whole table — so the date stays taken forever.
+    const name = freshName('v11archiveddate')
+
+    const legacy = new Dexie(name)
+    legacy.version(11).stores({ plannedDays: 'id, &date, dayTemplateId' })
+    await legacy.open()
+    await legacy.plannedDays.add({
+      id: 'archived',
+      date: '2026-08-12',
+      dayTemplateId: 't1',
+      archived: true,
+    })
+
+    try {
+      await expect(
+        legacy.plannedDays.add({ id: 'active', date: '2026-08-12', dayTemplateId: 't2' }),
+      ).rejects.toThrow()
+    } finally {
+      legacy.close()
+      await Dexie.delete(name)
+    }
+  })
+
+  it('lets an archived and an active row share a date after upgrading to a plain date index', async () => {
+    const name = freshName('v12dropunique')
+
+    const legacy = new Dexie(name)
+    legacy.version(11).stores({ plannedDays: 'id, &date, dayTemplateId' })
+    await legacy.open()
+    await legacy.plannedDays.bulkAdd([
+      { id: 'archived', date: '2026-08-12', dayTemplateId: 't1', archived: true },
+      { id: 'other', date: '2026-08-13', dayTemplateId: 't1' },
+    ])
+    legacy.close()
+
+    // v12 only drops the constraint — no .upgrade() callback, since removing a
+    // constraint migrates no data (the existing rows already satisfy the
+    // stricter contract v11 enforced).
+    const upgraded = new Dexie(name)
+    upgraded.version(11).stores({ plannedDays: 'id, &date, dayTemplateId' })
+    upgraded.version(12).stores({ plannedDays: 'id, date, dayTemplateId' })
+
+    try {
+      await upgraded.open()
+      await expect(
+        upgraded.plannedDays.add({ id: 'active', date: '2026-08-12', dayTemplateId: 't2' }),
+      ).resolves.toBe('active')
+
+      const sameDate = await upgraded.plannedDays.where('date').equals('2026-08-12').toArray()
+      expect(sameDate.map((row) => row.id).sort()).toEqual(['active', 'archived'])
+      // The archived row survives the upgrade untouched — no data is lost or
+      // rewritten, which is the whole point of soft delete.
+      expect(await upgraded.plannedDays.get('archived')).toMatchObject({
+        archived: true,
+        dayTemplateId: 't1',
+      })
+      expect(await upgraded.plannedDays.count()).toBe(3)
+    } finally {
+      upgraded.close()
+      await Dexie.delete(name)
+    }
+  })
+})
+
+describe('the REAL app database (src/db.js) — plannedDays soft delete regression guard', () => {
+  it('upgrades a legacy v11 database holding an archived plannedDay, then lets a new active row take its date', async () => {
+    // Bound to the actual src/db.js schema: it fails the moment v12 is removed
+    // or `&date` comes back on plannedDays.
+    await Dexie.delete('RouteInDB')
+
+    const legacy = new Dexie('RouteInDB')
+    legacy.version(11).stores({
+      tasks:
+        'id, title, status, createdAt, category, priority, categoryId, plannedDayId, timeBlockId, [status+plannedDayId]',
+      categories: 'id, &name',
+      dayTemplates: 'id, name',
+      timeBlocks: 'id, dayTemplateId, categoryId, startTime, endTime',
+      plannedDays: 'id, &date, dayTemplateId',
+    })
+    await legacy.open()
+    await legacy.dayTemplates.add({ id: 'd1', name: 'Télétravail' })
+    await legacy.plannedDays.add({
+      id: 'p-archived',
+      date: '2026-08-12',
+      dayTemplateId: 'd1',
+      archived: true,
+    })
+    await legacy.tasks.add({
+      id: 't-done',
+      title: 'Rapport déjà rendu',
+      status: 'completed',
+      plannedDayId: 'p-archived',
+      timeBlockId: null,
+    })
+    legacy.close()
+
+    await expect(db.open()).resolves.toBeDefined()
+
+    // Re-planning that same date is exactly what &date used to make impossible.
+    await expect(
+      db.plannedDays.add({ id: 'p-active', date: '2026-08-12', dayTemplateId: 'd1' }),
+    ).resolves.toBe('p-active')
+
+    const rows = await db.plannedDays.where('date').equals('2026-08-12').toArray()
+    expect(rows).toHaveLength(2)
+    // The completed task still resolves its archived planned day: history intact.
+    expect(await db.plannedDays.get('p-archived')).toMatchObject({ archived: true })
+    expect(await db.tasks.get('t-done')).toMatchObject({ plannedDayId: 'p-archived' })
+  })
+})
+
+// NOTE: this guarantee belongs to v6→v11 only. src/db.js v12 drops `&date`
+// (soft delete, see above), so the app database no longer rejects a concurrent
+// second write at the schema level — uniqueness between ACTIVE rows moved into
+// upsertPlannedDay's transaction (WeekView.jsx), backed by the synchronous UI
+// lock. Same trade-off as `&name` on dayTemplates in v11, accepted for a
+// single-user local app. This test is kept as the executable record of what
+// the index used to buy.
+describe('plannedDays: cross-tab concurrency as &date guarded it in v6→v11 (historical, NOT the current app)', () => {
   it('lets only ONE of two concurrent connections plan the same date', async () => {
     const name = freshName('crosstab')
 
@@ -480,5 +602,92 @@ describe('plannedDays: cross-tab concurrency guarded by &date (src/db.js:44)', (
       tabB.close()
       await Dexie.delete(name)
     }
+  })
+})
+
+describe('templateRoutines: additive v13 table (src/db.js v13, Story 6.2)', () => {
+  it('upgrades cleanly from v12 without an .upgrade() callback, since a brand-new table migrates no data', async () => {
+    const name = freshName('v13additive')
+
+    const legacy = new Dexie(name)
+    legacy.version(12).stores({
+      tasks: 'id, status, plannedDayId, timeBlockId',
+      dayTemplates: 'id, name',
+      timeBlocks: 'id, dayTemplateId, categoryId, startTime, endTime',
+      plannedDays: 'id, date, dayTemplateId',
+    })
+    await legacy.open()
+    const dayTemplateId = 'd1'
+    const timeBlockId = 'b1'
+    const taskId = 't1'
+    await legacy.dayTemplates.add({ id: dayTemplateId, name: 'Standard' })
+    await legacy.timeBlocks.add({
+      id: timeBlockId,
+      dayTemplateId,
+      categoryId: 'c1',
+      startTime: '09:00',
+      endTime: '10:00',
+    })
+    await legacy.tasks.add({ id: taskId, status: 'inbox', plannedDayId: '', timeBlockId: null, isRoutine: true })
+    legacy.close()
+
+    // v13 only adds the new table — mirrors src/db.js exactly, no .upgrade().
+    const upgraded = new Dexie(name)
+    upgraded.version(12).stores({
+      tasks: 'id, status, plannedDayId, timeBlockId',
+      dayTemplates: 'id, name',
+      timeBlocks: 'id, dayTemplateId, categoryId, startTime, endTime',
+      plannedDays: 'id, date, dayTemplateId',
+    })
+    upgraded.version(13).stores({
+      tasks: 'id, status, plannedDayId, timeBlockId',
+      dayTemplates: 'id, name',
+      timeBlocks: 'id, dayTemplateId, categoryId, startTime, endTime',
+      plannedDays: 'id, date, dayTemplateId',
+      templateRoutines: 'id, timeBlockId, taskId',
+    })
+
+    try {
+      await expect(upgraded.open()).resolves.toBeDefined()
+      // Pre-existing data survives untouched.
+      expect(await upgraded.tasks.get(taskId)).toMatchObject({ isRoutine: true })
+      expect(await upgraded.timeBlocks.get(timeBlockId)).toMatchObject({ dayTemplateId })
+      // The new table is usable immediately.
+      await upgraded.templateRoutines.add({ id: 'tr1', timeBlockId, taskId })
+      const rows = await upgraded.templateRoutines.toArray()
+      expect(rows).toEqual([{ id: 'tr1', timeBlockId, taskId }])
+    } finally {
+      upgraded.close()
+      await Dexie.delete(name)
+    }
+  })
+})
+
+describe('the REAL app database (src/db.js) — templateRoutines regression guard', () => {
+  it('upgrades a legacy v12 database to v13, exposing an empty, usable templateRoutines table', async () => {
+    // Bound to the actual src/db.js schema: fails the moment v13 is removed
+    // or `templateRoutines` is dropped/renamed.
+    await Dexie.delete('RouteInDB')
+
+    const legacy = new Dexie('RouteInDB')
+    legacy.version(12).stores({
+      tasks:
+        'id, title, status, createdAt, category, priority, categoryId, plannedDayId, timeBlockId, [status+plannedDayId]',
+      categories: 'id, &name',
+      dayTemplates: 'id, name',
+      timeBlocks: 'id, dayTemplateId, categoryId, startTime, endTime',
+      plannedDays: 'id, date, dayTemplateId',
+    })
+    await legacy.open()
+    await legacy.dayTemplates.add({ id: 'd1', name: 'Standard' })
+    legacy.close()
+
+    await expect(db.open()).resolves.toBeDefined()
+
+    expect(await db.templateRoutines.count()).toBe(0)
+    await db.templateRoutines.add({ id: 'tr1', timeBlockId: 'b1', taskId: 't1' })
+    expect(await db.templateRoutines.get('tr1')).toMatchObject({ timeBlockId: 'b1', taskId: 't1' })
+    // Pre-existing data is untouched by the additive migration.
+    expect(await db.dayTemplates.get('d1')).toMatchObject({ name: 'Standard' })
   })
 })

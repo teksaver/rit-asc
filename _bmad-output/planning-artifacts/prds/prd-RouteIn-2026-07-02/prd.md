@@ -9,7 +9,7 @@ updated: 2026-07-28
 L'application est un outil d'organisation personnelle destiné à réduire la charge mentale liée à la gestion du quotidien.
 Elle ne remplace pas un agenda classique ou un gestionnaire de tâches (To-Do list) traditionnel. Son objectif est d'aider l'utilisateur à structurer son temps, installer ses routines et réaliser les tâches courantes sans devoir constamment décider "quoi faire" ni "quand le faire".
 
-**Le postulat fondamental :** Les tâches sont souvent reportées parce qu'elles demandent un effort cognitif d'initiation (s'en souvenir, les préparer, choisir le moment). L'application diminue cette charge mentale via un cadre hebdomadaire souple basé sur des routines (Journées types) et des blocs de temps (Plages horaires), tout en protégeant l'utilisateur de la culpabilité (effet boule de neige) lors de ses baisses d'énergie.
+**Le postulat fondamental :** Les tâches sont souvent reportées parce qu'elles demandent un effort cognitif d'initiation (s'en souvenir, les préparer, choisir le moment). L'application diminue cette charge mentale via un cadre hebdomadaire souple basé sur des routines (Journées types) et des blocs de temps (Plages horaires). L'utilisateur garde le contrôle total de son historique, lui permettant de mesurer son accomplissement réel sans culpabilité.
 
 # 2. Public cible
 - Utilisateurs individuels en recherche de structuration de leur quotidien.
@@ -23,26 +23,28 @@ Elle ne remplace pas un agenda classique ou un gestionnaire de tâches (To-Do li
 - **Enrichissement à la carte :** L'utilisateur peut renseigner les détails (métadonnées) dès la création s'il le souhaite, ou plus tard.
 - **Enrichissement contextuel au report :** Lorsqu'une tâche incomplète n'est pas réalisée, l'interface profite de cet événement pour suggérer à l'utilisateur de l'enrichir (ex: lui attribuer une catégorie) afin d'automatiser et faciliter son prochain placement.
 
-## 3.2. Structuration du temps (Journées & Plages)
-- **Journées types :** Création de modèles de journées correspondant au mode de vie (ex: Journée télétravail, Journée repos). Ces modèles peuvent être assignés aux jours de la semaine ou placés librement.
-- **Plages horaires typées :** Chaque journée type est découpée en blocs de temps dédiés à des catégories/activités (ex: 18h-19h "Ménage"). Les catégories sont subjectives et définies manuellement par l'utilisateur.
+## 3.2. Structuration du temps (Journées & Plages de 24h)
+- **Journées types :** Création de modèles de journées (ex: Télétravail) contenant par défaut des plages d'une heure sur 24h (de 00h à minuit). Les espaces vides (ex: sommeil) restent modifiables sans altérer le modèle. Ces modèles servent de trame de départ pour planifier la semaine.
+- **Catégories et Activités :** Le système distingue les catégories (pré-paramétrées, nombre limité, codes couleurs liés à l'équilibre : Obligations, Activité Physique, Travail, Repas, Détente, Trajets) et les activités (créées librement par l'utilisateur : Ménage, Kiné...).
+- **Plages horaires typées :** Chaque plage d'une journée type peut être dédiée à une activité spécifique, héritant de la couleur de sa catégorie parente, afin de donner une « tonalité » à la journée.
 
 ## 3.3. Fiche Tâche, Routines & Checklists internes
 - Chaque tâche est indépendante du calendrier et possède une fiche détaillée optionnelle pour l'enrichissement (catégorie, priorité). Note : La récurrence *complexe* (règles de type CRON) et les heures limites strictes sont exclues du périmètre pour garder le système simple.
 - **Tâches Récurrentes (Routines) :** Le système supporte une récurrence *basique*. Des tâches répétitives (ex: "vider le lave-vaisselle") peuvent être planifiées dans les journées types, cochées comme réalisées pour la journée, tout en restant disponibles dans le dépôt pour les jours suivants.
 - **Prérequis simplifiés :** Plutôt qu'un graphe de dépendance complexe entre plusieurs tâches indépendantes, les actions préparatoires prennent la forme d'une simple checklist textuelle à l'intérieur même de la fiche (ex: "Tâche: Peindre la chambre" -> Checklist interne: "[ ] Acheter peinture, [ ] Protéger le sol"). L'interface permet de repérer si une tâche nécessite encore de la préparation.
 
-## 3.4. Amnésie Bienveillante & Niveaux de priorité
+## 3.4. Historisation & Niveaux de priorité
 - **3 Niveaux de priorité :** Non négociable, Reportable, Vraiment pas obligé (niveau par défaut pour réduire la pression).
-- **Saut de cycle (Anti-accumulation) :** Si une tâche de routine "Reportable" n'est pas réalisée, elle n'est *jamais* repoussée bêtement au lendemain (ce qui créerait un effet boule de neige anxiogène). Elle est reportée au **prochain créneau libre dédié à sa catégorie**. 
+- **Conservation de l'historique :** L'application conserve l'historique complet de ce qui a été fait ou non. L'utilisateur peut consulter les semaines précédentes et reprogrammer une tâche passée si le besoin s'en fait sentir. Les tâches terminées restent visibles dans la journée de leur réalisation.
 
 ## 3.5. Moteur de suggestion (Fonctionnalité optionnelle)
 - Un outil à la demande qui propose des tâches pertinentes (selon la priorité, la catégorie et l'état de préparation) pour remplir les plages horaires creuses ou génériques d'une journée.
 - *Note : la notion d'échéance est volontairement absente des critères de suggestion. Les tâches sont intemporelles — seules les plages horaires portent le temps (invariant AD-4).*
 
 ## 3.6. Vue Hebdomadaire, Backlog & Export
-- **Navigation temporelle :** L'utilisateur peut naviguer d'une semaine à l'autre et visualiser au moins les 4 semaines à venir pour planifier.
+- **Navigation temporelle globale :** L'utilisateur peut naviguer d'une semaine à l'autre, y compris dans le passé (historique) et dans le futur (jusqu'à au moins 4 semaines) pour planifier.
 - **Accès au dépôt :** Le dépôt (backlog) de tâches est visible directement sur la vue semaine pour permettre le glisser-déposer et la programmation hebdomadaire.
+- **Tâches journée entière :** Les tâches planifiées sans plage horaire spécifique s'affichent au-dessus de la première plage occupée de la journée.
 - Fonction d'export au format PDF et possibilité d'impression.
 
 ## 3.7. Fonctionnement Hors-ligne (Local-first)

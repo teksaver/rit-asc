@@ -2,7 +2,7 @@
 title: Application mobile d'organisation du quotidien (Experience)
 status: final
 created: 2026-07-02
-updated: 2026-07-28
+updated: 2026-08-10
 ---
 
 # 1. Foundation
@@ -30,8 +30,9 @@ updated: 2026-07-28
 - **Le Report Invisible :** Quand une tâche "Reportable" franchit la fin de sa plage horaire sans être cochée, elle disparaît silencieusement de la vue du jour (sans badge rouge) et se place en attente en arrière-plan pour le prochain bloc pertinent de la semaine. *(Le temps appartient toujours à la plage horaire, jamais à la tâche — invariant AD-4.)*
 
 # 6. Interaction Primitives
-- **Swipe-to-edit :** Swiper une tâche vers la droite ouvre le menu d'enrichissement (Catégorie, Priorité). Swiper vers la gauche referme ce menu s'il est ouvert ; sinon, sur une tâche affectée à une plage horaire, cela la retire de la plage et la renvoie au Dépôt. *(Aucun geste ne « rejette » ni n'« annule » une tâche : le vocabulaire punitif est proscrit, cf. §3 Voice and Tone.)*
+- **Swipe-to-edit :** Swiper une tâche vers la droite ouvre le menu d'enrichissement (Catégorie, Priorité). Swiper vers la gauche referme ce menu s'il est ouvert ; sinon, sur une tâche affectée à un jour (à une plage horaire ou en « Jour entier », voir ci-dessous), cela la retire et la renvoie au Dépôt. *(Aucun geste ne « rejette » ni n'« annule » une tâche : le vocabulaire punitif est proscrit, cf. §3 Voice and Tone.)*
 - **Drag & Drop :** L'utilisateur peut maintenir une tâche pour la faire glisser d'une plage horaire à une autre.
+- **Tâche « Jour entier » (affectée à un jour sans plage horaire précise) :** état délibéré, pas une anomalie — une tâche peut être posée sur un jour entier sans viser une plage donnée. Elle offre exactement le même chemin de retrait qu'une tâche affectée à une plage (bouton « Retirer », swipe vers la gauche), plus un sélecteur accessible pour l'affecter directement à une plage précise si l'utilisateur le souhaite. *(Story 6.1 — comble le gap d'accessibilité identifié le 2026-08-10 : cet état existait depuis la Story 5.2 sans pattern d'interaction documenté ici.)*
 
 # 7. Accessibility Floor
 - **Contraste & Typographie :** Textes sombres sur fonds clairs. Tailles de police ajustables via les paramètres du navigateur/téléphone (support du Dynamic Type).

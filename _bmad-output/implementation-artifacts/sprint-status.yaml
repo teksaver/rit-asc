@@ -45,7 +45,7 @@
 # - Retrospective appends its action items to action_items; sprint-status surfaces open ones
 
 generated: 2026-07-02
-last_updated: 2026-08-10 (action item Epic 5 « Jour entier » ajouté — aucun changement de statut)
+last_updated: "2026-08-13 (6-2 → review : findings de revue de code appliqués, 2 rounds supplémentaires traités)"
 
 project: RouteIn
 project_key: NOKEY
@@ -97,10 +97,17 @@ development_status:
   epic-5-retrospective: optional
 
   # ── Epic 6 : Le Moteur de Routines et Journées Types (Issue #7) ─────────────
-  epic-6: backlog
-  6-1-gestion-complete-des-journees-types: backlog
-  6-2-attacher-une-routine-a-une-journee-type: backlog       # ex-6.3, redéfinie le 2026-07-28
+  epic-6: in-progress          # corrigé le 2026-08-10 : transition backlog→in-progress manquée à la création du fichier de story 6-1
+  6-1-gestion-complete-des-journees-types: done   # clôturée le 2026-08-12 après revue adversariale à froid
+  6-2-attacher-une-routine-a-une-journee-type: done   # ex-6.3, redéfinie le 2026-07-28, modifiée le 2026-08-12 (fin de disparition silencieuse) ; implémentée et revue le 2026-08-12 (3 rounds adversariaux, 1 décision produit humaine) ; findings de revue de code appliqués le 2026-08-13 (rounds 4 et 4b : 8 correctifs dont 1 perte silencieuse d'attachements sur édition de Plage, 13 findings différés), 369/369 tests, oxlint clean — validée manuellement et clôturée le 2026-08-13
+  6-3-grille-24h-et-taches-journee-entiere: backlog # ajoutée le 2026-08-12 suite à Issue #11
   epic-6-retrospective: optional
+
+  # ── Epic 7 : Réalignement du Domaine et Historique ─────────────────────────
+  epic-7: backlog
+  7-1-fin-amnesie-bienveillante-et-historique: backlog # suite à Issue #10
+  7-2-categories-fixes-et-activites: backlog # suite à Issue #12
+  epic-7-retrospective: optional
 
   # ── Epic 7 : SUPPRIMÉE le 2026-07-28 ───────────────────────────────────────
   # Construite sur l'Issue #6, qui est une proposition de processus de triage du
@@ -110,13 +117,13 @@ action_items:
   - epic: 3
     action: "Résorber les orphelins plannedDayId (réaffecter/nettoyer les tâches à la suppression d'un PlannedDay)"
     owner: "dev/Winston"
-    status: open
-    note: "Devait précéder la story 4.1, non fait. Re-signalé 3 fois en revue (3.2, 4.1 rounds 1 et 4). Absorbé par la story 6.1."
+    status: done
+    note: "Devait précéder la story 4.1, non fait. Re-signalé 3 fois en revue (3.2, 4.1 rounds 1 et 4). Traité le 2026-08-11 par le Soft Delete de la Story 6.1 : dayTemplates/timeBlocks/plannedDays sont désormais archivés (archived:true) plutôt que supprimés, donc plus jamais de ligne manquante à réaffecter. Corrige aussi le dernier cas concret restant, hors ConfigurationView : la branche `existingNext` de `performDuplicate` (WeekView.jsx) archive désormais la journée écrasée et remet ses tâches non terminées au Dépôt, au lieu d'un `.delete()` muet qui les orphelinait silencieusement."
   - epic: 3
     action: "Établir et appliquer un mini-runbook de vérification navigateur réel (HTTPS local + contexte sécurisé crypto.randomUUID)"
     owner: "Sylvain/Murat"
-    status: open
-    note: "Story 5.2 (drag & drop mobile depuis un tiroir) clôturée le 2026-08-07 sans cette vérification — gap assumé, décision Sylvain. Désormais rattaché à la Story 4.9 (créée le 2026-08-07, backlog), qui en assure le traitement rétroactif sans rouvrir la 5.2."
+    status: in-progress
+    note: "Runbook rédigé (runbook-verification-navigateur-mobile.md), rattaché à l'ex-Story 4.9 → 5-6-validation-multi-navigateurs (done le 2026-08-08). Vérification mobile réelle attestée par Sylvain à cette occasion (1 bug swipe/pression longue trouvé et corrigé), MAIS le tableau de résultats du runbook lui-même est resté vide (§ Résultats) — la clôture formelle documentée par le runbook n'a jamais eu lieu. Passe bureau réelle (Chrome/Safari/Firefox/Edge desktop) toujours non faite (gap assumé, décision Sylvain, cf. note Story 5.6). Ne pas fermer tant que le tableau n'est pas rempli avec au moins Safari iOS + Chrome Android."
   - epic: 3
     action: "Extraire les constantes métier (priorités should/could, seuil 48h) hors des composants UI vers un module partagé"
     owner: "dev"
@@ -131,19 +138,29 @@ action_items:
     owner: "Sylvain"
     status: open
     note: "Aucune epic ne porte cet item depuis la suppression de l'Epic 7."
+  - epic: 6
+    action: "Vérifier manuellement la migration Dexie v12 sur un vrai navigateur AVANT toute mise en production (fin d'Epic 6)"
+    owner: "Sylvain"
+    status: open
+    note: "Décidé le 2026-08-12 : verrou de fin d'Epic 6, pas de la Story 6.1 — celle-ci ferme sur sa suite automatisée. Motif : `db.version(12)` (Story 6.1) retire l'index unique `plannedDays.&date`, et `fake-indexeddb` n'est pas un substitut fidèle à un vrai chemin d'upgrade IndexedDB. Si la migration avorte chez un vrai navigateur, l'utilisateur tombe sur l'écran d'erreur et n'a que `resetDatabase()` pour s'en sortir — donc perte de ses données. Protocole minimal : (1) ouvrir l'app sur une base créée AVANT ce changement (schéma v11) et confirmer qu'elle s'ouvre sans écran d'erreur ; (2) supprimer une journée planifiée puis replanifier la MÊME date, et confirmer que ça marche — c'est le blocage exact que la v12 lève ; (3) exporter puis réimporter une sauvegarde contenant une date supprimée-puis-replanifiée. À faire en même temps que le remplissage du tableau de résultats de `runbook-verification-navigateur-mobile.md`, resté vide (cf. action item Epic 3, `in-progress`), pour ne pas mobiliser deux fois un vrai appareil."
   - epic: 5
     action: "Créer une story dédiée pour la disparition silencieuse des tâches assignées marquées « terminée » puis retirées (aucune vue « Terminées » ne les rend accessibles ensuite)"
     owner: "Sylvain"
-    status: open
-    note: "Découvert le 2026-08-08 en vérification manuelle mobile réelle (Story 5.6, runbook-verification-navigateur-mobile.md) : `unassignTask` (TodayView.jsx) remet `plannedDayId` à UNASSIGNED_PLANNED_DAY_ID sans toucher `status` ; si la tâche était déjà `completed`, elle ne matche plus ni la requête du Dépôt (exige status='inbox') ni celle du jour (exige le plannedDayId d'origine) — invisible partout, mais pas perdue en base (Dexie garde la ligne). Décision produit à trancher (dé-cocher automatiquement au retrait ? vue « Terminées » dédiée ?), hors périmètre NFR2 de la Story 5.6."
+    status: done
+    note: "Résolu conceptuellement le 2026-08-12 par l'intégration de l'Issue #10 (Fin de l'amnésie bienveillante). La création de la Story 7.1 va réintroduire l'historique : les tâches terminées resteront visibles dans le passé, éliminant ce trou noir fonctionnel."
   - epic: 5
     action: "Trancher le sort d'une tâche affectée à un jour sans plage horaire (« Jour entier ») : rendre la grille de la Vue Semaine interactive, ou retirer les deux entrées au niveau jour"
     owner: "Sylvain"
-    status: open
-    note: "Découvert le 2026-08-10 en checkpoint review de la PR #9. Deux entrées livrées par la Story 5.2 produisent un `timeBlockId: null` délibéré : l'option « Jour entier » du sélecteur accessible (WeekView.jsx:518) et la dépose sur le `<li>` du jour, qui porte lui-même `data-time-block` (WeekView.jsx:675). La tâche s'affiche ensuite sous « Tâches sans plage horaire » mais reste inerte — `TaskListItem` est un `<li>{title}</li>` et `WeekView` ne passe `onUnassign` à aucun `TaskCard` ; depuis `TodayView`, et seulement le jour même, ni bouton « Retirer », ni swipe, ni sélecteur : seul le glisser-déposer vers une plage l'en sort. Distinct de l'action item Epic 3 sur les orphelins `plannedDayId`, qui porte sur des références mortes — ici la référence est valide et le null intentionnel, une passe de réparation des FK ne verrait rien à corriger. Constat détaillé dans deferred-work.md (section 2026-08-10) ; AC d'accessibilité du retrait ajoutée à la Story 6.1 dans epics.md le même jour. Le correctif large (grille interactive) fermerait aussi le cas d'une tâche posée sur un jour futur, récupérable seulement ce jour-là."
+    status: done
+    note: "Résolu conceptuellement le 2026-08-12 par l'intégration de l'Issue #11 (Journées de 24h). La Story 6.3 spécifie explicitement que ces tâches doivent s'afficher au-dessus de la première plage occupée de la journée, et que la grille affichera 24h cliquables."
 
-# Constats du rapport de readiness 2026-07-28, restés 10 jours sans véhicule d'implémentation
-# jusqu'au resync du 2026-08-07 :
-#   - COV-3 : 158 valeurs px / 0 rem dans les CSS — NFR8 (Dynamic Type) violé → couvert par Story 4.8 (backlog)
-#   - COV-2 : compatibilité multi-navigateurs (NFR2) → couvert par Story 4.9 (backlog), cf. action item runbook ci-dessus
-#   - UX-A  : Epics 5 et 6 sans spécification UX — prérequis au démarrage, TOUJOURS SANS VÉHICULE au 2026-08-07
+# Constats du rapport de readiness 2026-07-28 (COV-2, COV-3, UX-A) — TOUS RÉSOLUS,
+# section purgée le 2026-08-10 (elle référençait encore les Stories 4.8/4.9 sous
+# leur nom d'origine, alors que le resync du 2026-08-07 les avait renommées et
+# déplacées en 5.5/5.6 — confusion inutile pour quiconque relit ce fichier) :
+#   - COV-3 (NFR8, Dynamic Type)        → Story 5.5 (ex-4.8), done le 2026-08-08
+#   - COV-2 (NFR2, multi-navigateurs)   → Story 5.6 (ex-4.9), done le 2026-08-08
+#   - UX-A (Epics 5/6 sans spec UX)     → DESIGN.md/EXPERIENCE.md existent et sont
+#     alignés (statut "final") ; seul un gap ponctuel documenté par le rapport de
+#     readiness du 2026-08-10 (pattern d'interaction "Jour entier" absent
+#     d'EXPERIENCE.md §6) — comblé le même jour.

@@ -20,6 +20,15 @@ lastReconciled: 2026-08-07
 # RouteIn — Epics & Stories
 
 > **Resynchronisé le 2026-08-07** avec `sprint-status.yaml` et les fichiers de story dédiés, suite à la vérification de préparation à l'implémentation du même jour. Statuts corrigés : Stories 4.3, 4.4, 4.7, 5.1, 5.2 → `[DONE]` (le document n'avait pas été mis à jour à leur clôture réelle). Annexes B et C.5 nettoyées des écarts déjà résolus. Deux nouvelles stories créées (4.8, 4.9) pour les gaps NFR8/NFR2, connus depuis le rapport du 2026-07-28 mais jamais dotés d'une story.
+>
+> **Resynchronisé le 2026-08-10** suite à la vérification de préparation à l'implémentation du même jour. Badges d'en-tête Epic 4 et Epic 5 corrigés `in-progress` → `done` (en retard sur leurs propres stories, toutes `[DONE]` depuis le 2026-08-07/08). Story 6.1 corrigée `[BACKLOG]` → `[READY-FOR-DEV]` pour concorder avec son fichier de story dédié et `sprint-status.yaml`.
+>
+> **Resynchronisé le 2026-08-10 (soir).** Story 6.1 implémentée puis passée en revue de code : `[READY-FOR-DEV]` → `[IN-PROGRESS]` (3 correctifs et 1 décision produit — rétention des données à la suppression — restent à traiter avant clôture, cf. fichier de story dédié § Review Findings ; `sprint-status.yaml` = `in-progress`). Epic 6 sorti du `backlog` → `in-progress` (transition automatique manquée à la création du fichier de story, corrigée ici). Note de l'AC d'accessibilité mise à jour : le chemin de retrait pour une tâche « Jour entier » est désormais livré et n'a soulevé aucun constat en revue ; seule la question de fond (grille interactive vs retrait des deux points d'entrée) reste une décision produit distincte, toujours ouverte.
+>
+> **Resynchronisé le 2026-08-11.** Le 4ᵉ et dernier finding de revue de la Story 6.1 est traité : Soft Delete (`archived: true`) sur `dayTemplates`/`timeBlocks`/`plannedDays`, préservant l'historique des tâches déjà terminées. `sprint-status.yaml` = `review` (les 4 correctifs sont désormais résolus, en attente de code-review). Corrige au passage, en le fermant, l'action item de longue date de la rétro Epic 3 sur les orphelins `plannedDayId` (re-signalé 3 fois depuis la Story 3.2).
+
+>
+> **Resynchronisé le 2026-08-12.** Story 6.1 `[IN-PROGRESS]` → `[REVIEW]` : la 3ᵉ revue est close (`spec-6-1-corrections-findings-revue-4.md`), puis ses correctifs ont eux-mêmes passé une revue adversariale à froid. Deux inversions notables. **(a) Le renommage d'une Journée Type redevient une mutation en place**, révertant l'archive+clone posé au round 2 : ce formulaire n'édite qu'un champ texte, et le clone ne préservait aucun nom historique tout en faisant bouger un id. La politique d'historique est désormais actée en AC sur la story — renommer change une étiquette et se propage partout ; modifier une plage change ce qui a été vécu et archive+clone. Ferme l'item différé « Missing History Preservation Acceptance Criterion for DayTemplate Renames ». **(b) Le soft delete de `plannedDays` est achevé** : `db.version(12)` retire l'index unique `&date`, qui couvrait aussi les lignes archivées et transformait donc « supprimer une journée » en « ne plus jamais pouvoir planifier cette date » — il faisait aussi échouer l'import d'une sauvegarde contenant les deux lignes. L'unicité entre lignes actives passe côté applicatif. Un sujet a été découpé et différé : l'historique préservé par l'archive+clone des plages n'est pas *affiché* (les vues filtrent les plages archivées), donc une journée passée se rend avec la structure actuelle. 302 tests, oxlint clean.
 
 ## Requirements Inventory
 
@@ -66,10 +75,10 @@ As a Utilisateur fatigué, I want taper rapidement mes tâches dans un champ per
 Chore d'infrastructure : image Node 22 partagée entre `docker-compose.yml` et le devcontainer VS Code, serveur Vite exposé sur le port 5173.
 *Traçé sous `spec-1-2-environnement-de-test-local.md` (route one-shot).*
 
-**Story 1.3 : Enrichissement des tâches (Priorité et Catégorie)** `[DONE]`
+**Story 1.3 : Enrichissement des tâches (Priorité et Catégorie)** `[DONE — ÉVOLUE VERS 7.2]`
 As a Utilisateur, I want pouvoir modifier une tâche du Dépôt pour lui ajouter une catégorie et un niveau de priorité, So that je prépare la tâche pour qu'elle puisse être planifiée dans ma semaine.
 → A livré l'échelle de priorité `must` / `should` / `could` (`src/constants/priority.js`) **et** l'ouverture de la fiche par swipe-to-edit (`TaskCard.jsx`).
-> ✅ **Marqueur de dépréciation retiré le 2026-07-28.** Cette story était marquée « évolue vers 7.1, 7.2 ». L'Epic 7 ayant été supprimée (aucune exigence source), sa spécification **reste pleinement en vigueur**.
+> ✅ **Marqueur mis à jour :** Évolue vers la Story 7.2 (remplacement de la Catégorie par l'Activité).
 
 **Story 1.4 : Checklists internes (Prérequis)** `[DONE]`
 As a Utilisateur, I want pouvoir ajouter une liste de sous-étapes textuelles à une tâche, So that je n'oublie pas les prérequis nécessaires pour accomplir cette tâche.
@@ -112,9 +121,10 @@ Protéger l'utilisateur de l'effet boule de neige : les tâches ratées ne s'acc
 As a Utilisateur, I want pouvoir glisser-déposer des tâches de mon Dépôt vers les plages horaires de ma journée, So that je m'engage facilement à accomplir ces tâches aujourd'hui.
 > ✅ **Marqueur de dépréciation retiré le 2026-07-28.** Cette story était marquée « évolue vers 6.3 », lorsque les routines étaient spécifiées comme un clonage au drag & drop. Le modèle retenu attache désormais les routines aux Journées Types (Story 6.2) : le drag & drop conserve son comportement de **déplacement**, sans cas particulier.
 
-**Story 3.2 : Le Saut de Cycle (Amnésie Bienveillante)** `[DONE]`
+**Story 3.2 : Le Saut de Cycle (Amnésie Bienveillante)** `[DONE — ÉVOLUE VERS 7.1]`
 As a Utilisateur, I want que les tâches ratées soient repoussées à la prochaine plage cohérente, So that je ne me réveille jamais avec des listes anxiogènes de tâches en retard.
 *Fichiers : `services/cycleJump.js` — invariants AD-3 (repli vers le Dépôt) et AD-4.*
+> ✅ **Marqueur mis à jour :** Évolue vers la Story 7.1 (Fin de l'Amnésie Bienveillante).
 
 **Story 3.3 : Suggestions d'enrichissement sur report** `[DONE]`
 As a Utilisateur, I want que le système m'aide à catégoriser une tâche du Dépôt que je n'arrête pas de repousser, So that la tâche puisse intégrer le mécanisme de Saut de Cycle.
@@ -127,7 +137,7 @@ As a Utilisateur, I want que le système m'aide à catégoriser une tâche du D�
 
 ## 🚧 PARTIE 2 — EPIC EN COURS
 
-### Epic 4 : Vue d'Ensemble, Suggestions et Sauvegardes — `in-progress`
+### Epic 4 : Vue d'Ensemble, Suggestions et Sauvegardes — `done`
 
 Prendre du recul sur la semaine, combler les temps morts, sécuriser les données.
 *Couvre PRD §3.5 (moteur de suggestion), §3.6 (vue hebdo + export), §4.1 (PWA), §4.2 (sauvegarde et récupérabilité).*
@@ -175,12 +185,12 @@ As a Utilisateur, I want une application robuste qui ne crée jamais de doublons
 
 ## 🚀 PARTIE 3 — NOUVELLES EPICS (V2, Issues #4 à #7)
 
-### Epic 5 : Refonte de la Planification (Issues #4 & #5) — `in-progress`
+### Epic 5 : Refonte de la Planification (Issues #4 & #5) — `done`
 
 Faire de la vue Semaine le véritable poste de pilotage de la planification hebdomadaire : vision long terme sans jamais perdre le Dépôt de vue. **Niveau 1 — Critique** : ces deux manques empêchent aujourd'hui la session de planification du dimanche soir, qui est la promesse principale de l'outil.
 *Couvre PRD §3.6 (navigation temporelle + accès au dépôt). Remplace l'« Epic A » (voir Annexe A).*
 
-**Story 5.1 : Navigation Temporelle S+4 (Issue #4)** `[DONE]`
+**Story 5.1 : Navigation Temporelle S+4 (Issue #4)** `[DONE — ÉVOLUE VERS 7.1]`
 As a Utilisateur, I want naviguer dans le futur (jusqu'à 4 semaines) sur ma vue Semaine, So that je peux préparer mon planning mensuel.
 
 **Acceptance Criteria :**
@@ -196,6 +206,8 @@ As a Utilisateur, I want naviguer dans le futur (jusqu'à 4 semaines) sur ma vue
 > ✅ **Borne passée tranchée le 2026-07-28 :** la navigation s'arrête à la **semaine courante**. Motif : l'outil repose sur l'amnésie bienveillante — il ne confronte jamais l'utilisateur à ses semaines écoulées et à ce qui n'y a pas été fait. Aucune des quatre issues ne demande d'accès au passé ; l'Issue #4 ne parle que de « programmer sur le mois » à venir. Décision réversible si un retour utilisateur l'exige.
 >
 > 📌 **Clôturée le 2026-08-07** (rounds 1+2 de revue traités, focus a11y/`TaskListItem`/`useTodayISO`).
+>
+> ✅ **Marqueur mis à jour :** Évolue vers la Story 7.1 (Navigation vers le passé désormais autorisée).
 
 **Story 5.2 : Affichage du Dépôt sur la Vue Semaine (Issue #5)** `[DONE]`
 As a Utilisateur, I want garder un œil sur mon Dépôt pendant que je planifie sur la Semaine, So that je glisse-dépose sans changer d'écran.
@@ -249,14 +261,14 @@ As a Utilisateur, I want que l'application fonctionne de manière fiable quel qu
 
 ---
 
-### Epic 6 : Le Moteur de Routines et Journées Types (Issue #7) — `backlog`
+### Epic 6 : Le Moteur de Routines et Journées Types (Issue #7) — `in-progress`
 
 Rendre les Journées Types réellement exploitables dans la durée et supprimer la corvée de replanifier chaque jour les tâches répétitives.
 *Couvre PRD §3.3 (tâches récurrentes / routines) — invariants AD-9 (routines par instanciation) et AD-4 (tâches intemporelles). Remplace l'« Epic B » annoncée mais jamais rédigée (voir Annexe A).*
 
 > **Citation de l'Issue #7 (source) :** « Ces tâches doivent pouvoir : **être planifiées dans les journées type** ; être cochées comme "réalisée" dans la journée, sans pour autant disparaître du dépôt et des journées suivantes. […] sinon l'utilisateur perd du temps et de l'énergie à les planifier tous les jours. »
 
-**Story 6.1 : Gestion complète des Journées Types et Plages Horaires** `[BACKLOG]`
+**Story 6.1 : Gestion complète des Journées Types et Plages Horaires** `[DONE]`
 As a Utilisateur, I want pouvoir **modifier et supprimer** mes Journées Types et leurs Plages Horaires, So that mes modèles suivent l'évolution de mon mode de vie.
 
 **Acceptance Criteria :**
@@ -265,7 +277,9 @@ As a Utilisateur, I want pouvoir **modifier et supprimer** mes Journées Types e
 - Une confirmation explicite est demandée avant toute suppression destructive.
 - **Given** une tâche rattachée à un `PlannedDay` **When** elle est visible dans une vue **Then** cette vue lui offre un chemin de retrait (retour au Dépôt ou réaffectation à une plage), **y compris lorsque son `timeBlockId` est `null`** — un `timeBlockId` absent est un état valide et délibéré, pas une référence morte.
 
-> 📌 **AC d'accessibilité du retrait ajoutée le 2026-08-10** (checkpoint review de la PR #9). Les ACs précédentes couvraient l'**intégrité référentielle** — aucun `plannedDayId`/`timeBlockId` pointant vers une ligne disparue — mais pas l'**accessibilité des actions**. Cas découvert : une tâche affectée à un jour sans plage horaire, via l'option « Jour entier » ou une dépose sur le jour (toutes deux livrées par la Story 5.2), s'affiche sous « Tâches sans plage horaire » mais n'offre ni bouton « Retirer », ni swipe, ni sélecteur ; seul le glisser-déposer l'en sort, et seulement depuis la Vue Aujourd'hui, le jour même. Une passe de réparation des références mortes ne l'aurait pas vue : la référence est valide. Constat détaillé dans `deferred-work.md` (section du 2026-08-10) ; le correctif — rendre la grille de la semaine interactive, ou retirer les deux entrées au niveau jour — reste une décision produit.
+> 📌 **AC d'accessibilité du retrait ajoutée le 2026-08-10** (checkpoint review de la PR #9). Les ACs précédentes couvraient l'**intégrité référentielle** — aucun `plannedDayId`/`timeBlockId` pointant vers une ligne disparue — mais pas l'**accessibilité des actions**. Cas découvert : une tâche affectée à un jour sans plage horaire, via l'option « Jour entier » ou une dépose sur le jour (toutes deux livrées par la Story 5.2), s'affiche sous « Tâches sans plage horaire » mais n'offre ni bouton « Retirer », ni swipe, ni sélecteur ; seul le glisser-déposer l'en sort, et seulement depuis la Vue Aujourd'hui, le jour même. Une passe de réparation des références mortes ne l'aurait pas vue : la référence est valide. Constat détaillé dans `deferred-work.md` (section du 2026-08-10).
+>
+> ✅ **Chemin de retrait livré et revu le 2026-08-10.** `TaskCard.jsx` distingue désormais « affectée à une plage précise » (`timeBlockId`, pilote le sélecteur de réaffectation) de « retirable » (`plannedDayId` réel, pilote le bouton Retirer et le swipe) — une tâche « Jour entier » est donc retirable comme n'importe quelle autre. `WeekView.jsx` expose ce chemin dans « Tâches sans plage horaire ». La revue de code n'a soulevé aucun constat sur cette partie ; les correctifs encore ouverts sur la story (focus, formulaires, fermeture concurrente) portent tous sur l'édition/suppression dans `ConfigurationView.jsx`, pas sur ce chemin de retrait. **Ce qui reste ouvert :** la question de fond, distincte de cet AC — rendre la grille de la semaine interactive (glisser-déposer directement vers un jour), ou retirer les deux points d'entrée qui créent des tâches « Jour entier » — demeure une décision produit non tranchée (cf. `sprint-status.yaml`, action item Epic 5).
 
 > 📌 **Périmètre recadré lors de la fusion du 2026-07-28.** La rédaction initiale (« créer des modèles nommés avec des plages horaires ») était **déjà entièrement livrée par la Story 2.1**. Seule la partie *gestion* (modification/suppression), explicitement différée en Epic 2, reste à faire. Elle recoupe l'action item ouvert de la rétro Epic 3 sur les orphelins `plannedDayId`.
 
@@ -280,15 +294,43 @@ As a Utilisateur, I want marquer une tâche comme « Routine » et l'attacher à
 - Modifier un clone n'altère jamais la Routine source.
 - Le modèle de données évolue via une migration Dexie **additive** (AD-5) : `isRoutine` et `sourceRoutineId` sur `TASK`, plus une table d'association entre `TASK` (routine) et `TIME_BLOCK`.
 - **AD-2 préservé :** l'instanciation n'a lieu qu'au moment d'une action explicite de l'utilisateur (assignation d'un modèle à une date). Aucun `PlannedDay` ni clone n'est généré de façon autonome.
-- **Given** un clone de Routine non coché à la fin de sa plage horaire **Then** il disparaît silencieusement de la journée et **n'entre pas dans le Saut de Cycle** (Story 3.2 / AD-3). Aucune trace, aucun report, aucun décompte.
+- **Given** un clone de Routine non coché à la fin de sa plage horaire **Then** il reste visible dans l'historique du passé à son emplacement initial. Il ne disparaît pas.
 
 > 🔄 **Anciennement Story 6.3, redéfinie le 2026-07-28** (décision produit, après relecture de l'Issue #7 à la source). La rédaction précédente spécifiait un clonage par **drag & drop d'une routine vers un jour**, c'est-à-dire une replanification manuelle à chaque occurrence — exactement ce que l'Issue #7 demande d'éliminer (« sinon l'utilisateur perd du temps et de l'énergie à les planifier tous les jours »). Le PRD §3.3 était, lui, fidèle à l'issue : « planifiées **dans les journées types** ». L'invariant **AD-9** a été réécrit en conséquence.
 >
-> ✅ **Sort du clone non coché tranché le 2026-07-28 :** disparition silencieuse, **sans** saut de cycle. Le motif est autant technique que philosophique. Faire sauter le cycle à un clone de routine créerait un **doublon** : le clone reporté atterrirait sur une plage future où le modèle réinstanciera de toute façon une occurrence neuve. L'utilisateur verrait deux fois « vider le lave-vaisselle » le même jour — soit exactement l'accumulation que l'amnésie bienveillante existe pour empêcher. Une routine ratée n'est pas une dette : la prochaine occurrence arrive d'elle-même.
+> ✅ **Sort du clone non coché revu le 2026-08-12 :** Avec la fin de l'amnésie bienveillante (Epic 7), les tâches non cochées restent simplement dans le passé, témoignant de la réalité de l'accomplissement sans artifice technique.
+
+**Story 6.3 : Grille de 24h et Tâches journée entière** `[BACKLOG]`
+As a Utilisateur, I want que mes journées types et ma vue semaine affichent une trame complète de 24h, So that je puisse utiliser les espaces vides ou structurer librement le temps.
+**Acceptance Criteria :**
+- **Given** une journée type ou un jour planifié **When** il est affiché **Then** la grille montre les 24h de la journée (de 00h à minuit) et mappe les plages horaires existantes sur cette trame.
+- **Given** une tâche sans plage horaire (« Journée entière ») **When** elle est affichée dans la vue d'un jour **Then** elle apparaît visuellement au-dessus de la première plage horaire occupée.
+- **Given** un jour planifié (`PlannedDay`) **When** l'utilisateur clique sur un espace vide de 24h **Then** il peut créer une plage horaire spécifique à ce jour sans altérer le modèle (`DayTemplate`).
 
 ---
 
-### ~~Epic 7 : Catégorisation et Priorisation~~ — **SUPPRIMÉE le 2026-07-28**
+### Epic 7 : Réalignement du Domaine et Historique (Issues #10, #12) — `backlog`
+
+Cette nouvelle Epic 7 (créée le 2026-08-12) implémente le pivot produit demandé par le client : la fin de l'amnésie bienveillante au profit de l'historisation, et la séparation du concept de catégories (couleurs fixes) et d'activités (personnalisables).
+
+**Story 7.1 : Fin de l'Amnésie Bienveillante et Navigation passée** `[BACKLOG]`
+As a Utilisateur, I want pouvoir consulter l'historique de mes semaines passées et conserver la trace des tâches terminées ou manquées, So that je puisse avoir une vision réaliste de mon organisation et reprogrammer si besoin.
+**Acceptance Criteria :**
+- **Given** une tâche non terminée à la fin de la journée **When** le jour suivant commence **Then** la tâche reste sur son jour d'origine (suppression complète du mécanisme de saut de cycle / `cycleJump.js`).
+- **Given** la vue Semaine **When** j'utilise la navigation **Then** je peux reculer dans les semaines précédentes sans limitation.
+- **Given** une tâche terminée **When** je consulte sa journée dans le passé **Then** elle est visible avec son statut terminé (résout le bug des tâches terminées invisibles).
+
+**Story 7.2 : Catégories fixes et Activités personnalisées** `[BACKLOG]`
+As a Utilisateur, I want associer mes tâches à des activités précises, qui héritent elles-mêmes du code couleur d'une grande catégorie, So that je puisse équilibrer ma semaine visuellement tout en gardant des intitulés d'activité qui me parlent.
+**Acceptance Criteria :**
+- **Given** le système **Then** il existe 5 catégories fixes (Obligations, Santé, Travail, Repas, Détente) avec leurs couleurs associées, non modifiables.
+- **Given** la vue Configuration **When** je crée une activité (ex: Ménage) **Then** je dois obligatoirement l'associer à l'une des catégories fixes.
+- **Given** la création d'une tâche ou d'une plage horaire **When** je dois la qualifier **Then** le choix se fait parmi la liste des Activités (et non plus des Catégories). La couleur affichée est celle de la catégorie parente.
+- **Given** la mise à jour de l'application **Then** une migration de données (`db.version(13)`) transforme les anciennes catégories des utilisateurs en activités rattachées à une catégorie par défaut.
+
+---
+
+### ~~Epic 7 (Ancienne) : Catégorisation et Priorisation~~ — **SUPPRIMÉE le 2026-07-28**
 
 **Motif :** epic construite sur une exigence inexistante. L'Issue #6 n'est pas une demande de fonctionnalité — c'est une proposition de **processus de triage du backlog** adressée au Product Owner :
 

@@ -176,6 +176,68 @@ db.version(10).stores({
   plannedDays: 'id, &date, dayTemplateId',
 })
 
+// dayTemplates.name perd son unicité en v11 (Story 6.1, soft delete).
+// Supprimer une journée type ne l'efface pas : `performArchiveDayTemplate`
+// (ConfigurationView.jsx) l'archive (`archived: true`) pour que les tâches
+// déjà terminées qui la référencent gardent une référence résoluble. Mais
+// `&name` (v10) porte sur TOUTE la table, lignes archivées incluses : après
+// avoir supprimé « Télétravail », recréer une journée type de ce nom levait
+// une ConstraintError — le soft delete transformait la suppression en
+// interdiction définitive de réutiliser le nom. v11 retire donc cette
+// contrainte ; l'unicité entre lignes ACTIVES est désormais vérifiée côté
+// applicatif dans ConfigurationView.jsx (`createDayTemplate`,
+// `submitRenameTemplate`), avec une re-vérification atomique à l'intérieur de
+// la transaction d'écriture. Aucun `.upgrade()` : retirer une contrainte ne
+// migre aucune donnée, et elle était respectée par construction jusqu'ici
+// (v10 l'imposait déjà) — il ne peut pas déjà exister de doublon actif à
+// nettoyer.
+db.version(11).stores({
+  tasks:
+    'id, title, status, createdAt, category, priority, categoryId, plannedDayId, timeBlockId, [status+plannedDayId]',
+  categories: 'id, &name',
+  dayTemplates: 'id, name',
+  timeBlocks: 'id, dayTemplateId, categoryId, startTime, endTime',
+  plannedDays: 'id, &date, dayTemplateId',
+})
+
+// plannedDays.date perd son unicité en v12, pour la même raison qui a fait
+// tomber `&name` en v11 : un index unique Dexie porte sur TOUTE la table,
+// lignes archivées comprises, alors que le soft delete (Story 6.1) laisse la
+// ligne en place. Conséquences avec `&date` : replanifier une date dont la
+// journée a été supprimée était impossible sans ressusciter la ligne archivée
+// (donc réécrire son `dayTemplateId` et perdre l'historique qu'elle existe
+// pour préserver), et importer une sauvegarde contenant à la fois la ligne
+// archivée et la ligne active d'une même date échouait. L'unicité entre
+// lignes ACTIVES est désormais vérifiée côté applicatif, dans la transaction
+// d'écriture (`upsertPlannedDay`, WeekView.jsx). Aucun `.upgrade()` : retirer
+// une contrainte ne migre aucune donnée — les lignes existantes respectent
+// déjà, par construction, la contrainte plus stricte imposée jusqu'en v11.
+db.version(12).stores({
+  tasks:
+    'id, title, status, createdAt, category, priority, categoryId, plannedDayId, timeBlockId, [status+plannedDayId]',
+  categories: 'id, &name',
+  dayTemplates: 'id, name',
+  timeBlocks: 'id, dayTemplateId, categoryId, startTime, endTime',
+  plannedDays: 'id, date, dayTemplateId',
+})
+
+// v13 ajoute `templateRoutines` (Story 6.2, AD-9) : associe une Routine
+// (`taskId`, une tâche du Dépôt marquée `isRoutine: true`) à une Plage
+// Horaire (`timeBlockId`) d'une Journée Type, sans jamais référencer de date.
+// Migration purement additive — une nouvelle table vide ne migre aucune
+// donnée existante, donc aucun `.upgrade()`. Pas d'index unique : plusieurs
+// Routines peuvent être attachées à la même Plage, et une Routine peut être
+// attachée à plusieurs Plages (cf. spec-6-2, Boundaries & Constraints).
+db.version(13).stores({
+  tasks:
+    'id, title, status, createdAt, category, priority, categoryId, plannedDayId, timeBlockId, [status+plannedDayId]',
+  categories: 'id, &name',
+  dayTemplates: 'id, name',
+  timeBlocks: 'id, dayTemplateId, categoryId, startTime, endTime',
+  plannedDays: 'id, date, dayTemplateId',
+  templateRoutines: 'id, timeBlockId, taskId',
+})
+
 // Last-resort recovery for a database that cannot be opened (e.g. a corrupted
 // store or a migration that aborted). Deletes the local database and reloads so
 // it is recreated from scratch at the current schema version. Data is lost, but

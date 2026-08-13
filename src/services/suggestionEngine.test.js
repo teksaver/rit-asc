@@ -83,6 +83,31 @@ describe('suggestTasksForBlock', () => {
     expect(result).toEqual([pending])
   })
 
+  it('exclut les Routines (Story 6.2) : une Routine ne quitte jamais le Dépôt, la proposer ne mènerait qu’à un refus', () => {
+    // Une Routine satisfait par conception TOUS les autres critères du moteur :
+    // elle séjourne au Dépôt avec `status:'inbox'`, sans `timeBlockId`, et peut
+    // porter la catégorie de la plage. Seul `isRoutine` la distingue.
+    const routine = makeTask({ title: 'Prendre médicaments', isRoutine: true })
+    const normal = makeTask({ title: 'Tâche normale' })
+
+    const result = suggestTasksForBlock([routine, normal], block)
+
+    expect(result).toEqual([normal])
+  })
+
+  it('exclut une Routine même quand la plage n’a pas de catégorie (aucun autre filtre ne la rattrape)', () => {
+    const routine = makeTask({ title: 'Prendre médicaments', isRoutine: true, categoryId: undefined })
+    const blockWithoutCategory = { id: 'block-2', categoryId: null, startTime: '09:00', endTime: '10:00' }
+
+    expect(suggestTasksForBlock([routine], blockWithoutCategory)).toEqual([])
+  })
+
+  it('n’exclut PAS un clone de Routine non affecté (isRoutine:false, sourceRoutineId défini) : ce n’est qu’une tâche ordinaire', () => {
+    const clone = makeTask({ title: 'Prendre médicaments', isRoutine: false, sourceRoutineId: 'routine-1' })
+
+    expect(suggestTasksForBlock([clone], block)).toEqual([clone])
+  })
+
   it("ne filtre pas par catégorie si le bloc n'en a pas", () => {
     const withCategory = makeTask({ title: 'Avec catégorie', categoryId: CATEGORY_A })
     const withoutCategory = makeTask({ title: 'Sans catégorie', categoryId: undefined })

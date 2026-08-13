@@ -1816,6 +1816,9 @@ describe('WeekView', () => {
       expect(task).toMatchObject({ plannedDayId: UNASSIGNED_PLANNED_DAY_ID, timeBlockId: null })
       // Toujours visible dans le Dépôt, jamais dans la plage ciblée.
       expect(await screen.findByText('Prendre médicaments')).toBeInTheDocument()
+      // Le refus s'explique : sans message, rien ne le distinguerait d'un
+      // succès côté IHM (revue du 2026-08-13).
+      expect(await screen.findByText(/cette routine reste dans le dépôt/i)).toBeInTheDocument()
     })
 
     it('refuse l’assignation manuelle d’une Routine par glisser-déposer', async () => {
@@ -1842,6 +1845,40 @@ describe('WeekView', () => {
       const task = await db.tasks.get(taskId)
       expect(task).toMatchObject({ plannedDayId: UNASSIGNED_PLANNED_DAY_ID, timeBlockId: null })
       expect(plannedDayId).toBeTruthy()
+      expect(await screen.findByText(/cette routine reste dans le dépôt/i)).toBeInTheDocument()
+    })
+
+    it('n’affiche AUCUN message de refus quand la tâche affectée n’est pas une Routine (le message ne vaut que pour un refus)', async () => {
+      const { plannedDayId, timeBlockId } = await seedPlannedDay({
+        date: '2026-07-06',
+        templateName: 'Lundi type',
+        block: { startTime: '09:00', endTime: '10:00' },
+      })
+      const taskId = crypto.randomUUID()
+      await db.tasks.add({
+        id: taskId,
+        title: 'Tâche normale',
+        status: 'inbox',
+        createdAt: new Date().toISOString(),
+        categoryId: null,
+        priority: null,
+        plannedDayId: UNASSIGNED_PLANNED_DAY_ID,
+        timeBlockId: null,
+        checklist: [],
+        isRoutine: false,
+      })
+
+      render(<WeekView />)
+
+      const taskRow = (await screen.findByText('Tâche normale')).closest('.task-card')
+      fireEvent.change(within(taskRow).getByLabelText('Affecter à'), {
+        target: { value: `${plannedDayId}::${timeBlockId}` },
+      })
+
+      await waitFor(async () => {
+        expect(await db.tasks.get(taskId)).toMatchObject({ plannedDayId, timeBlockId })
+      })
+      expect(screen.queryByText(/cette routine reste dans le dépôt/i)).not.toBeInTheDocument()
     })
   })
 

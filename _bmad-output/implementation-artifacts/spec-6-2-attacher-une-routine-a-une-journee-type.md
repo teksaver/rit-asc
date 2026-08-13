@@ -4,7 +4,7 @@ type: 'feature'
 created: '2026-08-12'
 status: 'done'
 baseline_commit: 'f3cc1370e8b0673086ab35954c44d936dc593e19'
-review_loop_iteration: 2
+review_loop_iteration: 3
 context: ['{project-root}/_bmad-output/project-context.md', '{project-root}/_bmad-output/implementation-artifacts/epic-6-context.md']
 ---
 
@@ -67,6 +67,20 @@ context: ['{project-root}/_bmad-output/project-context.md', '{project-root}/_bma
 - `src/components/TaskCard.jsx:325-337` -- badge « Routine » dans `task-card__tags` si `task.isRoutine`.
 - `src/components/ConfigurationView.jsx` (`performArchiveTimeBlock`, pré-existante Story 6.1, NON modifiée) -- ajouter un test confirmant qu'un clone y est traité comme toute tâche (repli sur « Jour entier », `plannedDayId` conservé) -- pin de comportement, pas un changement de code.
 
+**Correctifs de la revue de code du 2026-08-13 (round 4) :**
+
+- `src/services/onboarding.test.js:78-90` -- le test « appelle instantiateRoutineClones » n'assertionne que `templateRoutines.count() === 0` et `tasks === 0`, deux vérités triviales qui resteraient vertes même si l'appel de `src/services/onboarding.js:103` était supprimé : le remplacer par un espion de module (`import * as routines from './routines'` puis `vi.spyOn(routines, 'instantiateRoutineClones')`, implémentation réelle conservée) et asserter `toHaveBeenCalledWith(dayTemplateId, plannedDay.id)` avec les ids réellement créés par l'onboarding. Précédent du projet : `src/App.test.jsx:137` espionne déjà `cycleJump.executeCycleJump` sur le namespace de module. `restoreMocks` n'étant pas activé (`vite.config.js:45-49`), ajouter `vi.restoreAllMocks()` à l'`afterEach` existant (`src/services/onboarding.test.js:16-18`). Le test doit échouer si l'appel est retiré -- c'est le critère de réussite du correctif.
+- `src/components/ConfigurationView.jsx:161` (`routineErrorMsg`) et `:1347-1351` (rendu) -- le message est rendu après le `</ul>` de la liste des Plages (`:1345`), loin de la Plage où l'utilisateur a agi : conserver UN SEUL état d'erreur mais lui adjoindre le `timeBlockId` concerné, disponible dans les 4 sites d'écriture (`:859`, `:883`, `:886` via le paramètre `timeBlockId` d'`attachRoutine` `:854` ; `:907` via `detachRoutine` `:898`, auquel il faut passer `block.id` en 2ᵈ argument depuis l'appel `:1295`). Rendre la bannière à l'intérieur de `configuration-view__block-routines` (`:1274-1339`) quand elle concerne ce bloc, et supprimer le rendu global `:1347-1351`. Réutiliser le markup exact des bannières existantes (`<div className="configuration-view__error" role="alert">`, cf. `:1353-1357`). `selectDayTemplate:340` doit remettre l'id de bloc à zéro en même temps que le texte.
+- `src/components/ConfigurationView.jsx:1308-1326` (`<select>` d'attache) et `:1328-1337` (bouton « Attacher ») -- NE PAS ajouter `disabled` : `aria-disabled` seul est la convention délibérée et documentée du projet pour un verrou scopé par id (`src/components/WeekView.jsx:110-112`, rappelée en `src/components/ConfigurationView.jsx:162-166`) -- un contrôle réellement désactivé perd le focus clavier au commit. La ligne de partage du fichier est nette : verrou scopé par id ⇒ `aria-disabled` ; verrou global de formulaire ⇒ `disabled`. L'écart réel est l'absence du garde inline `if (pendingRoutineActionIds.has(`attach:${block.id}`)) return` dans le `onClick:1334` et le `onChange:1313`, que possèdent les 7 autres contrôles `aria-disabled` cliquables du fichier (`:1060`, `:1090`, `:1102`, `:1224`, `:1253`, `:1265`, `:1294`) : l'ajouter pour aligner le comportement. L'écriture reste par ailleurs protégée par le garde sur ref (`:855-856`), inchangé.
+- `src/components/ConfigurationView.jsx:1289-1291` (`aria-label` du bouton « Détacher ») -- deux Plages portant la même Routine produisent deux boutons au label strictement identique : le suffixer par les horaires de la Plage, sur le modèle déjà en place pour « Supprimer la plage » (`:1262`), avec le séparateur en-dash entouré d'espaces (` – `) utilisé partout dans le fichier. Aligner au passage le libellé du cas orphelin sur le texte visible (`:1285` affiche « Tâche supprimée », le label dit « supprimée »).
+- `src/components/WeekView.jsx:253` et `src/components/TodayView.jsx:141` -- le refus d'assignation manuelle d'une tâche `isRoutine:true` est silencieux : rien ne distingue côté UI un refus d'un succès, alors que tous les autres gardes de cette story affichent un message. Aucun mécanisme à créer, seulement à brancher. WeekView : le garde est dans le callback de transaction (`:246-255`) -- lui faire remonter un sentinelle hors de la transaction (comme le fait déjà TodayView) puis signaler via le trio `errorSeqRef`/`setError` déjà utilisé en `:259-263`, rendu par `errorBanner:650-664`. TodayView : `wasAssigned` (`:134-145`) remonte DÉJÀ `false`, mais confondu avec le cas « tâche introuvable » -- distinguer les deux et écrire dans `errorMsg` (`:27`, rendu `:198-202`) sur le modèle de `:148`. Même formulation dans les deux vues, sans rouge d'alerte (palette Zen).
+
+**Correctifs de la revue du round 4b (2026-08-13) — défauts d'adoption de la nouvelle table par des sites pré-existants :**
+
+- `src/components/ConfigurationView.jsx:685-710` (`submitEditBlock`, pré-existante Story 6.1) -- l'édition d'une Plage est un archive+clone : elle insère un NOUVEL id de bloc (`:697-703`), archive l'ancien (`:704`) et repointe les tâches non terminées via `.modify({ timeBlockId: newBlockId })` (`:705-709`) -- mais NE repointe PAS `db.templateRoutines`, table absente de sa transaction. Conséquence : modifier les horaires ou la catégorie d'une Plage tue silencieusement toutes ses Routines attachées ; la ligne d'attachement reste sur le bloc archivé, donc n'est plus jamais lue par `instantiateRoutineClones` (filtre `!archived`, `src/services/routines.js:30-36`) ni rendue par `templateRoutinesByBlockId` -- il n'existe même plus de bouton « Détacher » pour la récupérer. Ajouter `db.templateRoutines` à la transaction et faire suivre les attachements exactement comme les tâches. `submitEditBlock` est le DERNIER site du code qui migre des références d'un ancien id de bloc vers un nouveau (vérifié : les seuls autres `timeBlocks.add`/`bulkAdd` hors tests sont `ConfigurationView.jsx:448` et `onboarding.js:82`, deux créations simples). Même classe de défaut que le finding round 1 sur les 3 mécanismes de retour au Dépôt, et à ne pas confondre avec le comportement VOULU et déjà épinglé « archiver une Plage ne purge pas ses attachements » (`ConfigurationView.test.jsx:2423`) : ici l'utilisateur n'a rien supprimé.
+- `src/services/suggestionEngine.js:13-16` -- `suggestTasksForBlock` ne filtre que `status !== 'completed'`, `!task.timeBlockId` et la catégorie : une Routine, qui par conception séjourne au Dépôt avec `status:'inbox'`, satisfait ces critères et est donc proposée dans « Que pourrais-je faire ? » (`src/components/TodayView.jsx:220`, rendue avec `onAssign={assignTask}` `:284-294`) -- où le seul résultat possible est désormais le refus `ROUTINE_STAYS_IN_DEPOT_MSG`. Exclure `task.isRoutine` du moteur : même défaut d'adoption de l'invariant « une Routine ne quitte jamais le Dépôt » par un site pré-existant. `src/services/suggestionEngine.test.js` n'a aucun cas `isRoutine`.
+- `src/components/ConfigurationView.test.jsx` -- les 2 gardes inline ajoutés au round 4 (`onChange` du `<select>` d'attache, `onClick` d'« Attacher ») n'ont AUCUNE couverture falsifiable : la revue a muté chacun des deux (retrait du `if (isAttachPending) return`) et les 92 tests du fichier restent verts. Le test « double clic sur Attacher » passe sur la seule force du verrou par ref d'`attachRoutine` (`:855-856`), pas sur les gardes. Ajouter un test qui, pendant une écriture d'attache maintenue en vol, déclenche un `change` sur le `<select>` ET un 2ᵉ clic, puis observe que ni l'un ni l'autre n'a d'effet -- sinon le correctif du round 4 est lui-même une broken-verification, exactement le défaut que ce round était censé corriger.
+
 ## Tasks & Acceptance
 
 **Execution :**
@@ -89,6 +103,15 @@ context: ['{project-root}/_bmad-output/project-context.md', '{project-root}/_bma
 - [x] Tests -- couvrir : assignation manuelle d'une Routine refusée (WeekView et TodayView), marquage `isRoutine` refusé sur une tâche assignée, double-clic sur le toggle Routine sans double écriture, clone traité comme toute tâche par `performArchiveTimeBlock` (repli « Jour entier », jamais supprimé/déplacé au Dépôt).
 - [x] `src/components/WeekView.test.jsx` -- ajouter `db.templateRoutines.clear()` au `beforeEach` de plus haut niveau -- hygiène de test, alignée sur les 3 autres fichiers touchés par cette story.
 - [x] `src/components/ConfigurationView.test.jsx` -- test de pin : attacher une Routine n'instancie pas rétroactivement de clone pour une journée déjà planifiée avec ce modèle (AD-2) -- documente un comportement déjà correct, non testé jusqu'ici.
+- [x] `src/services/onboarding.test.js` -- rendre falsifiable le test d'appel d'`instantiateRoutineClones` (espion de module + assertion sur les arguments, `vi.restoreAllMocks()` en `afterEach`) -- finding `[Patch]` de la revue du 2026-08-13.
+- [x] `src/components/ConfigurationView.jsx` -- rendre le message d'erreur de routine contextuel à la Plage concernée (état d'erreur unique + `timeBlockId`), supprimer la bannière globale.
+- [x] `src/components/ConfigurationView.jsx` -- garde inline sur le `<select>` et le bouton « Attacher » pendant une attache en vol, SANS ajouter `disabled` (convention `aria-disabled` du projet).
+- [x] `src/components/ConfigurationView.jsx` -- `aria-label` de « Détacher » désambiguïsé par les horaires de la Plage ; libellé du cas orphelin aligné sur le texte visible.
+- [x] `src/components/WeekView.jsx`/`src/components/TodayView.jsx` -- message explicite au refus d'assignation manuelle d'une tâche `isRoutine:true`, via les canaux d'erreur existants de chaque vue.
+- [x] Tests -- couvrir : le test onboarding échoue si l'appel à `instantiateRoutineClones` est retiré ; le message d'erreur de routine est rendu dans la Plage concernée et nulle part ailleurs ; un message explicite s'affiche au refus d'assignation manuelle d'une Routine (WeekView et TodayView) ; deux Plages portant la même Routine exposent des `aria-label` de « Détacher » distincts ; double-clic sur « Attacher » sans double écriture.
+- [x] `src/components/ConfigurationView.jsx` (`submitEditBlock`) -- faire suivre les attachements `templateRoutines` vers le nouvel id de bloc, comme les tâches -- ferme une perte silencieuse de la fonctionnalité centrale de la story.
+- [x] `src/services/suggestionEngine.js` -- exclure les tâches `isRoutine:true` des suggestions -- une Routine proposée ne peut que se faire refuser.
+- [x] Tests -- couvrir : une Routine attachée survit à l'édition des horaires de sa Plage et continue d'instancier son clone (niveau UI dans `ConfigurationView.test.jsx` ET niveau service dans `routines.test.js`) ; une Routine n'est jamais proposée par `suggestTasksForBlock` (`suggestionEngine.test.js`) ni dans le panneau « Que pourrais-je faire ? » (`TodayView.test.jsx`) ; les 2 gardes inline du couple attache sont falsifiables (retirer l'un ou l'autre doit faire rougir un test).
 
 **Acceptance Criteria :**
 - Given une tâche du Dépôt, when je la marque « Routine », then elle reste indéfiniment au Dépôt quelles que soient ses planifications.
@@ -97,6 +120,25 @@ context: ['{project-root}/_bmad-output/project-context.md', '{project-root}/_bma
 - Given un clone déjà instancié pour une date, when la même date est réassignée au même modèle, then aucun second clone n'est créé pour la même Routine.
 - Given un clone dans ma journée, when je le coche réalisé ou le modifie, then la Routine source reste intacte au Dépôt.
 - Given un clone non coché en fin de plage horaire, when le jour devient passé, then il reste visible à son emplacement, jamais déplacé ni renvoyé au Dépôt par `cycleJump.js`.
+- Given une tâche marquée « Routine », when je tente de l'affecter manuellement à une journée ou à une plage (glisser-déposer ou sélecteur), then l'affectation est refusée ET un message explicite en donne la raison, en Vue Semaine comme en Vue Aujourd'hui.
+- Given une erreur d'attache ou de détache d'une Routine sur une Plage Horaire, when le message s'affiche, then il apparaît dans la Plage concernée et nulle part ailleurs.
+- Given une Plage Horaire portant des Routines attachées, when j'en modifie les horaires ou la catégorie, then ses attachements suivent la Plage éditée et continuent d'instancier leurs clones.
+- Given une Routine dans le Dépôt, when j'ouvre « Que pourrais-je faire ? » sur une plage horaire, then elle n'est jamais proposée.
+
+### Review Findings
+
+- [x] [Review][Patch] Broken-verification in onboarding test [`src/services/onboarding.test.js`]
+- [x] [Review][Defer] Orphaned Clones on Week Duplication [`src/components/WeekView.jsx`] — deferred, pre-existing
+- [x] [Review][Patch] Poor Error Message Placement [`src/components/ConfigurationView.jsx`] — remonté dans le périmètre le 2026-08-13 (décision Sylvain)
+- [x] [Review][Patch] Incomplete Input Disabling [`src/components/ConfigurationView.jsx`] — remonté le 2026-08-13 ; finding REQUALIFIÉ : pas de `disabled` à ajouter (convention `aria-disabled` délibérée), l'écart réel est le garde inline manquant
+- [x] [Review][Defer] Race Condition on Selection Reset [`src/components/ConfigurationView.jsx`] — deferred, pre-existing
+- [x] [Review][Defer] Form Submission Inconsistency [`src/components/ConfigurationView.jsx`] — deferred, pre-existing
+- [x] [Review][Defer] Missing Confirmation on Destructive Action [`src/components/ConfigurationView.jsx`] — deferred, pre-existing
+- [x] [Review][Defer] Missing Screen Reader Feedback [`src/components/ConfigurationView.jsx`] — deferred, pre-existing
+- [x] [Review][Defer] Idempotence Flaw on Manual Move [`src/services/routines.js`] — deferred, pre-existing
+- [x] [Review][Patch] Silent Rejection on Drag & Drop [`src/components/WeekView.jsx`] + `TodayView.jsx` — remonté dans le périmètre le 2026-08-13 (décision Sylvain)
+- [x] [Review][Defer] UI State Mutually Exclusive [`src/components/ConfigurationView.jsx`] — deferred, pre-existing
+- [x] [Review][Patch] Ambiguous ARIA Labels [`src/components/ConfigurationView.jsx`] — remonté dans le périmètre le 2026-08-13 (décision Sylvain)
 
 ## Spec Change Log
 
@@ -116,6 +158,22 @@ context: ['{project-root}/_bmad-output/project-context.md', '{project-root}/_bma
   - **Rejetés :** retrait manuel (« Retirer ») d'un clone — action délibérée de l'utilisateur, hors du périmètre « automatique » de l'invariant ; tâche Routine source marquable `completed` — doublon du différé round 1 ; message d'erreur de routine partagé entre Plages d'un même modèle — conforme au pattern déjà établi (`blockErrorMsg`/`templateErrorMsg` sont déjà des bannières partagées) ; absence de restitution de focus après Détacher — même classe que le différé round 1 sur `aria-live` ; absence de confirmation avant Détacher — doublon du différé round 1 ; style d'apostrophe — cosmétique, doublon du round 1.
 
 - **2026-08-12, revue round 3 (Blind Hunter + Verification Gap), sur le diff déjà corrigé par les rounds 1 et 2.** Aucun `intent_gap` ni `bad_spec` de comportement : la revue Verification Gap n'a trouvé aucun trou groundé (tous les mécanismes tracés sont couverts par des tests qui échoueraient sur régression). Un seul `patch` appliqué directement, sans re-dérivation complète : `WeekView.test.jsx` ne vidait pas `db.templateRoutines` dans son `beforeEach` (contrairement aux 3 autres fichiers de test touchés par cette story) — risque de pollution inter-tests, corrigé. Un test de pin ajouté (pas de changement de code) : attacher une Routine n'instancie PAS rétroactivement de clone pour une journée déjà planifiée avec ce modèle — comportement déjà correct et voulu par AD-2 (instanciation sur action explicite d'ASSIGNATION uniquement, l'attachement n'en est pas une), mais non documenté ni testé jusqu'ici. **Différés** (`deferred-work.md`) : `aria-label` identiques pour plusieurs boutons Détacher d'un même bloc (routines de même titre ou attachement orphelin) ; édition d'une Plage (« Modifier ») masque sa section Routines attachées, forçant à sauvegarder/annuler avant de gérer les routines ; aucune désactivation préventive d'une routine déjà attachée dans le `<select>` (le doublon n'est découvert qu'après clic, via l'erreur déjà gérée) ; refus silencieux (sans message) de l'assignation manuelle d'une Routine hors du Dépôt, contrairement aux autres gardes de cette même story qui affichent tous un message explicite. **Rejetés :** tâche Routine source complétable/sélectionnable même `completed` — doublons des différés round 1/2 sur le même sujet ; réassignation à un autre modèle ne nettoyant pas les clones — doublon du différé round 2 ; ré-vérification à sens unique de `attachRoutine` (ne revérifie pas que la Plage existe encore) — équivalent à un attachement orphelin déjà accepté sans nettoyage (Design Notes) ; usage isolé de `color-mix()` en CSS — cosmétique.
+
+- **2026-08-13, revue de code (round 4), sur le code déjà livré par le commit `be923c4`.** Sur 12 findings, 1 marqué `[Patch]` et 11 `[Defer]`. Sylvain a décidé de remonter 4 des différés dans le périmètre ; les 7 autres restent différés (`deferred-work.md`).
+  - **`[Patch]` — broken-verification :** le test `onboarding.test.js:78-90`, ajouté pour prouver le 3ᵉ point d'écriture de `plannedDays`, n'assertionne que deux vérités triviales (`templateRoutines.count() === 0`, `tasks === 0`) et resterait vert si l'appel à `instantiateRoutineClones` était supprimé de `onboarding.js:103`. Le test ne protégeait rien. Remplacé par un espion de module asserté sur ses arguments.
+  - **Finding REQUALIFIÉ — « Incomplete Input Disabling » :** la revue demandait d'ajouter `disabled` au `<select>` d'attache, qui ne porte qu'`aria-disabled`. C'est un faux positif : `aria-disabled` seul est la convention délibérée et documentée du projet pour tout verrou scopé par id (`WeekView.jsx:110-112` — un contrôle réellement désactivé perd le focus clavier au commit), la ligne de partage du fichier étant « scopé par id ⇒ `aria-disabled`, verrou global de formulaire ⇒ `disabled` ». Ajouter `disabled` aurait été une régression d'accessibilité. L'écart réel au même endroit, lui, est authentique et corrigé : le `onClick`/`onChange` du couple attache sont les 2 seuls contrôles `aria-disabled` cliquables du fichier sans garde inline `if (pending) return`.
+  - **Tension assumée — « Poor Error Message Placement » :** le round 2 avait REJETÉ un finding voisin (message de routine partagé entre les Plages d'un même modèle) au motif que `blockErrorMsg`/`templateErrorMsg` sont déjà des bannières partagées, donc que le pattern était conforme. Le présent correctif scope malgré tout le rendu à la Plage concernée, sur arbitrage de Sylvain. Compromis retenu pour ne pas contredire le round 2 plus que nécessaire : UN SEUL état d'erreur (pas une `Map` par bloc), auquel on adjoint le `timeBlockId` concerné pour choisir le point de rendu.
+  - **Les 2 autres remontés :** refus silencieux de l'assignation manuelle d'une Routine (`WeekView.jsx:253`, `TodayView.jsx:141`) — incohérence avec tous les autres gardes de cette story, qui affichent un message ; `aria-label` identiques pour deux boutons « Détacher » de Plages différentes portant la même Routine.
+  - **Restent différés :** clones orphelins à la duplication de semaine, course sur la réinitialisation du `<select>`, absence de `<form>` (touche Entrée), confirmation avant détachement, retour `aria-live` de succès, idempotence après déplacement manuel d'un clone, édition d'une Plage masquant sa section Routines.
+
+- **2026-08-13, revue round 4b (Blind Hunter + Edge Case Hunter + Verification Gap), sur le diff complet de la story augmenté des correctifs du round 4.** `review_loop_iteration` 2 → 3.
+  - **Constat déclencheur, `bad_spec`, relevé par les TROIS couches indépendamment et prouvé deux fois par un test jetable :** `submitEditBlock` n'adapte pas la nouvelle table `templateRoutines`. Éditer les horaires d'une Plage tue silencieusement ses Routines attachées. Le spec est fautif au même titre qu'au round 1 : son Code Map énumérait les sites à adapter à la nouvelle table sans y faire figurer le seul site qui migre des références d'un ancien id de bloc vers un nouveau. Code Map/Tasks/AC complétés.
+  - **Écart de procédure assumé, décidé sciemment :** le workflow prescrit, pour un `bad_spec`, de REVERTER le code avant re-dérivation. Ici `baseline_commit` est antérieur au commit `be923c4`, déjà livré : un revert aurait défait toute la story. Le correctif est donc appliqué EN PLACE après amendement du spec, sans revert. À signaler en relecture humaine.
+  - **2ᵉ défaut de la même classe, `bad_spec` :** `suggestTasksForBlock` ne connaît pas l'invariant « une Routine ne quitte jamais le Dépôt » et propose des Routines dans « Que pourrais-je faire ? », où elles ne peuvent que se faire refuser — refus rendu visible, précisément, par le correctif du round 4.
+  - **3ᵉ constat, `patch` :** les 2 gardes inline ajoutés au round 4 n'avaient aucune couverture falsifiable (mutation vérifiée : les 92 tests du fichier restent verts sans eux). Corriger un broken-verification en en introduisant un autre était inacceptable dans ce round précisément.
+  - **KEEP :** tout le reste des correctifs du round 4 est correct et conservé tel quel — espion de module de `onboarding.test.js` (falsifiabilité vérifiée par mutation : l'appel retiré fait échouer le test), erreur de routine scopée à la Plage, `aria-label` de « Détacher » suffixé par les horaires, sentinelles à trois issues de `assignTask` dans les deux vues, `ROUTINE_STAYS_IN_DEPOT_MSG` exporté depuis `routines.js`, et le refus d'ajouter `disabled` au couple attache (convention `aria-disabled`).
+  - **Différés** (`deferred-work.md`) : `TaskEnrichment.jsx` utilise `disabled` là où le verrou est scopé par id (contredit la convention que ce round vient de réaffirmer) et n'a pas de garde `isMounted` ; `instantiateRoutineClones` ne re-vérifie pas `isRoutine` sur la tâche source ; ordre d'affichage des routines non déterministe (`.toArray()` sur clé primaire UUID) ; contraste nul de la pastille de routine attachée ; `ConfigurationView` live-query deux tables entières sans mémoïsation ; `detachRoutine` n'applique pas la convention `MissingRowError` ; l'erreur scopée à la Plage ne s'efface jamais d'elle-même ; le test de migration « vraie base » ne nettoie pas derrière lui ; le clone omet le champ legacy `category` que toute autre création de tâche écrit ; `attachRoutine` ne re-vérifie pas que la Plage est encore active ; la bascule Routine agit sur une intention potentiellement périmée ; « Retirer » un clone libère sa clé d'idempotence (variante non couverte du différé « Idempotence Flaw on Manual Move ») ; aucune vue ne liste les attachements d'une Routine, alors que le message de blocage invite à les détacher.
+  - **Rejetés :** « garder l'affordance au lieu de la garder par message » (refonte produit, contredit le choix acté de garder + expliquer) ; sort des clones sur une journée archivée (contredit le Soft Delete acté en 6.1) ; assertions de remplissage `toBeTruthy` dans les nouveaux tests (cosmétique).
 
 ## Design Notes
 
@@ -193,10 +251,56 @@ Un attachement (`taskId`,`timeBlockId`) est unique : rejeter une tentative de do
 - Badge « Routine » sur la carte de tâche.
   [`TaskCard.jsx:327`](../../src/components/TaskCard.jsx#L327)
 
-**Traçabilité de la revue (3 rounds, voir `## Spec Change Log` ci-dessus)**
+**Le défaut le plus grave, trouvé au round 4b — à relire en premier**
 
-- Journal complet des constats, décisions et correctifs des 3 rounds d'adversarial review.
-  [`spec-6-2-attacher-une-routine-a-une-journee-type.md:101`](spec-6-2-attacher-une-routine-a-une-journee-type.md#L101)
+- Éditer une Plage archivait+clonait son id sans faire suivre les attachements : Routines perdues en silence.
+  [`ConfigurationView.jsx:726`](../../src/components/ConfigurationView.jsx#L726)
 
-- Travaux différés issus de la revue (11 entrées, aucune bloquante).
+- Même défaut d'adoption : une Routine suggérée ne pouvait que se faire refuser.
+  [`suggestionEngine.js:22`](../../src/services/suggestionEngine.js#L22)
+
+**Le refus d'assignation manuelle devient explicite (round 4)**
+
+- Message unique exporté depuis le service : les deux vues disent exactement la même chose.
+  [`routines.js:10`](../../src/services/routines.js#L10)
+
+- Sentinelle à trois issues : le refus s'explique, la tâche disparue reste muette.
+  [`WeekView.jsx:264`](../../src/components/WeekView.jsx#L264)
+
+- Même distinction côté Vue Aujourd'hui, où `wasAssigned` confondait les deux cas.
+  [`TodayView.jsx:151`](../../src/components/TodayView.jsx#L151)
+
+**Erreur de routine rendue là où l'utilisateur a agi (round 4)**
+
+- État d'erreur unique mais porteur du `timeBlockId` : compromis avec le rejet du round 2.
+  [`ConfigurationView.jsx:166`](../../src/components/ConfigurationView.jsx#L166)
+
+- Rendu conditionnel dans la Plage concernée, en remplacement de la bannière de fin de liste.
+  [`ConfigurationView.jsx:1396`](../../src/components/ConfigurationView.jsx#L1396)
+
+**Cohérence des conventions du fichier (round 4)**
+
+- Garde inline plutôt que `disabled` : la convention `aria-disabled` du projet préserve le focus clavier.
+  [`ConfigurationView.jsx:1367`](../../src/components/ConfigurationView.jsx#L1367)
+
+- Même garde sur le clic, seul chemin capable d'écrire.
+  [`ConfigurationView.jsx:1388`](../../src/components/ConfigurationView.jsx#L1388)
+
+- `aria-label` suffixé par les horaires : deux Plages portant la même Routine étaient indistinguables.
+  [`ConfigurationView.jsx:1336`](../../src/components/ConfigurationView.jsx#L1336)
+
+**Le finding d'origine : un test qui ne prouvait rien (round 4)**
+
+- Espion de module : l'appel lui-même est sous test, la base étant identique dans les deux cas.
+  [`onboarding.test.js:96`](../../src/services/onboarding.test.js#L96)
+
+**Traçabilité de la revue (5 rounds, voir `## Spec Change Log` ci-dessus)**
+
+- Journal complet des constats, décisions et correctifs des 5 rounds de revue.
+  [`spec-6-2-attacher-une-routine-a-une-journee-type.md:143`](spec-6-2-attacher-une-routine-a-une-journee-type.md#L143)
+
+- Écart de procédure à arbitrer : un `bad_spec` corrigé en place, sans revert du commit déjà livré.
+  [`spec-6-2-attacher-une-routine-a-une-journee-type.md:171`](spec-6-2-attacher-une-routine-a-une-journee-type.md#L171)
+
+- Travaux différés issus de la revue (13 nouvelles entrées au round 4b, aucune bloquante).
   [`deferred-work.md`](deferred-work.md)

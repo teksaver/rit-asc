@@ -1,6 +1,11 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
 import { db } from '../db'
 import { ensureOnboarding } from './onboarding'
+// Espionné sur le namespace de module (précédent du projet : App.test.jsx
+// espionne `cycleJump.executeCycleJump` de la même façon) — le seul moyen de
+// prouver que l'onboarding appelle VRAIMENT l'instanciation des clones, et non
+// d'observer un no-op indiscernable d'un appel absent.
+import * as routines from './routines'
 
 describe('ensureOnboarding', () => {
   beforeEach(async () => {
@@ -15,6 +20,10 @@ describe('ensureOnboarding', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+    // `restoreMocks` n'est pas activé dans vite.config.js : sans ce rappel
+    // explicite, l'espion de module posé plus bas fuiterait sur les tests
+    // suivants.
+    vi.restoreAllMocks()
   })
 
   it('silently generates a standard day template, categories and time blocks on an empty database', async () => {
@@ -78,15 +87,19 @@ describe('ensureOnboarding', () => {
   it('appelle instantiateRoutineClones pour le PlannedDay du jour créé (Story 6.2, 3e point d’écriture)', async () => {
     // Le modèle standard vient d'être créé au même instant : il ne peut porter
     // aucun attachement `templateRoutines` préexistant, donc l'appel est un
-    // no-op fonctionnel — mais il doit avoir lieu sans jamais lever d'erreur,
-    // pour rester cohérent avec les deux autres points d'écriture de
+    // no-op FONCTIONNEL — observer la base ne prouverait donc rien (elle est
+    // identique que l'appel ait lieu ou non). C'est l'appel lui-même qui est
+    // sous test, pour rester cohérent avec les deux autres points d'écriture de
     // `plannedDays` (upsertPlannedDay/performDuplicate, WeekView.jsx).
+    // L'implémentation réelle est conservée (pas de `mockResolvedValue`) : elle
+    // doit aussi s'exécuter sans jamais lever.
+    const instantiateSpy = vi.spyOn(routines, 'instantiateRoutineClones')
+
     await ensureOnboarding()
 
-    expect(await db.templateRoutines.count()).toBe(0)
+    const dayTemplates = await db.dayTemplates.toArray()
     const plannedDay = await db.plannedDays.where('date').equals('2026-07-06').first()
-    const tasksOnThatDay = await db.tasks.where('plannedDayId').equals(plannedDay.id).toArray()
-    expect(tasksOnThatDay).toHaveLength(0)
+    expect(instantiateSpy).toHaveBeenCalledWith(dayTemplates[0].id, plannedDay.id)
   })
 
   it('does not overwrite an already planned day for today', async () => {

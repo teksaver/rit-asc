@@ -5,7 +5,7 @@ import { db, UNASSIGNED_PLANNED_DAY_ID } from '../db'
 import { useIsMounted } from '../hooks/useIsMounted'
 import { useMediaQuery } from '../hooks/useMediaQuery'
 import { useTodayISO } from '../hooks/useTodayISO'
-import { instantiateRoutineClones } from '../services/routines'
+import { instantiateRoutineClones, ROUTINE_STAYS_IN_DEPOT_MSG } from '../services/routines'
 import { addDays, getWeekRange, parseISODate } from '../services/weekRange'
 import { TaskCard } from './TaskCard'
 import { TaskListItem } from './TaskListItem'
@@ -243,16 +243,28 @@ export function WeekView() {
     rescueFocusFromBanner()
     setError(null)
     try {
-      await db.transaction('rw', db.tasks, async () => {
+      // Le refus de la garde Routine remonte HORS de la transaction plutôt que
+      // d'y rester muet : sans ce sentinelle, rien ne distinguerait côté IHM un
+      // refus d'un succès (la tâche reste simplement dans le Dépôt), alors que
+      // tous les autres gardes de la Story 6.2 s'expliquent. Le cas « tâche
+      // introuvable » est distingué du refus : il n'a rien à dire à
+      // l'utilisateur (la carte a disparu du rendu, elle n'existe plus).
+      const outcome = await db.transaction('rw', db.tasks, async () => {
         // Une Routine (`isRoutine:true`) ne quitte jamais le Dépôt, y compris
         // par assignation manuelle (glisser-déposer ou sélecteur) — Story 6.2,
         // AC déjà approuvée. Re-vérifiée ici plutôt que sur un instantané de
         // rendu périmé, même précaution que le garde d'attache de
         // ConfigurationView.jsx (AD-7).
         const currentTask = await db.tasks.get(taskId)
-        if (!currentTask || currentTask.isRoutine) return
+        if (!currentTask) return 'missing'
+        if (currentTask.isRoutine) return 'refused-routine'
         await db.tasks.update(taskId, { plannedDayId, timeBlockId: timeBlockId || null })
+        return 'assigned'
       })
+      if (outcome === 'refused-routine' && isMountedRef.current) {
+        errorSeqRef.current += 1
+        setError({ text: ROUTINE_STAYS_IN_DEPOT_MSG, key: errorSeqRef.current })
+      }
     } catch (err) {
       console.error(err)
       if (isMountedRef.current) {

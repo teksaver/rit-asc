@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { db, UNASSIGNED_PLANNED_DAY_ID } from '../db'
 import { useTodayISO } from '../hooks/useTodayISO'
 import { ensureOnboarding } from '../services/onboarding'
+import { ROUTINE_STAYS_IN_DEPOT_MSG } from '../services/routines'
 import { suggestTasksForBlock } from '../services/suggestionEngine'
 import { TaskCard } from './TaskCard'
 import './TodayView.css'
@@ -131,18 +132,24 @@ export function TodayView() {
     setIsSubmitting(true)
     setErrorMsg('')
     try {
-      const wasAssigned = await db.transaction('rw', db.tasks, async () => {
+      // Trois issues distinctes, là où `wasAssigned` n'en distinguait que deux :
+      // un refus de la garde Routine doit s'expliquer à l'utilisateur (comme
+      // tous les autres gardes de la Story 6.2), alors qu'une tâche introuvable
+      // n'a rien à dire (sa carte a disparu du rendu, elle n'existe plus).
+      const outcome = await db.transaction('rw', db.tasks, async () => {
         // Une Routine (`isRoutine:true`) ne quitte jamais le Dépôt, y compris
         // par assignation manuelle (glisser-déposer ou sélecteur) — Story 6.2,
         // AC déjà approuvée. Re-vérifiée ici plutôt que sur un instantané de
         // rendu périmé, même précaution que le garde d'attache de
         // ConfigurationView.jsx (AD-7).
         const currentTask = await db.tasks.get(taskId)
-        if (!currentTask || currentTask.isRoutine) return false
+        if (!currentTask) return 'missing'
+        if (currentTask.isRoutine) return 'refused-routine'
         await db.tasks.update(taskId, { plannedDayId: plannedDay.id, timeBlockId: blockId })
-        return true
+        return 'assigned'
       })
-      if (wasAssigned && suggestionBlockId === blockId) setSuggestionBlockId(null)
+      if (outcome === 'refused-routine') setErrorMsg(ROUTINE_STAYS_IN_DEPOT_MSG)
+      if (outcome === 'assigned' && suggestionBlockId === blockId) setSuggestionBlockId(null)
     } catch (err) {
       console.error(err)
       setErrorMsg("Impossible d'affecter cette tâche pour le moment.")

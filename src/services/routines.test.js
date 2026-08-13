@@ -145,6 +145,53 @@ describe('instantiateRoutineClones', () => {
     expect(await db.tasks.where('plannedDayId').equals(plannedDayId).count()).toBe(0)
   })
 
+  it("instancie une Routine dont l'attachement a suivi l'édition de sa Plage (archive+clone de submitEditBlock)", async () => {
+    // Reproduit au niveau service l'état laissé par `submitEditBlock`
+    // (ConfigurationView.jsx) : l'ancienne Plage est archivée, une NOUVELLE
+    // Plage porte les horaires corrigés, et l'attachement a été repointé vers
+    // elle. C'est ce repointage qui doit rendre la Routine à nouveau
+    // instanciable — sans lui, l'attachement resterait sur la Plage archivée,
+    // que le filtre `!archived` ci-dessous ne lit jamais.
+    const dayTemplateId = await makeDayTemplate()
+    const oldTimeBlockId = await makeTimeBlock({ dayTemplateId, startTime: '09:00', endTime: '10:00' })
+    const routineTaskId = await makeRoutineTask()
+    const templateRoutineId = await attach(oldTimeBlockId, routineTaskId)
+
+    // Édition des horaires : archive+clone, puis l'attachement suit.
+    const newTimeBlockId = await makeTimeBlock({ dayTemplateId, startTime: '11:00', endTime: '12:00' })
+    await db.timeBlocks.update(oldTimeBlockId, { archived: true })
+    await db.templateRoutines.update(templateRoutineId, { timeBlockId: newTimeBlockId })
+
+    const plannedDayId = await makePlannedDay({ date: '2026-08-14', dayTemplateId })
+    await instantiateRoutineClones(dayTemplateId, plannedDayId)
+
+    const clones = await db.tasks.where('plannedDayId').equals(plannedDayId).toArray()
+    expect(clones).toHaveLength(1)
+    expect(clones[0]).toMatchObject({
+      sourceRoutineId: routineTaskId,
+      timeBlockId: newTimeBlockId,
+      isRoutine: false,
+    })
+  })
+
+  it("n'instancie RIEN si l'attachement est resté sur la Plage archivée (contre-épreuve : ce que produisait submitEditBlock sans repointage)", async () => {
+    const dayTemplateId = await makeDayTemplate()
+    const oldTimeBlockId = await makeTimeBlock({ dayTemplateId, startTime: '09:00', endTime: '10:00' })
+    const routineTaskId = await makeRoutineTask()
+    await attach(oldTimeBlockId, routineTaskId)
+
+    await makeTimeBlock({ dayTemplateId, startTime: '11:00', endTime: '12:00' })
+    await db.timeBlocks.update(oldTimeBlockId, { archived: true })
+    // Attachement volontairement NON repointé.
+
+    const plannedDayId = await makePlannedDay({ date: '2026-08-14', dayTemplateId })
+    await instantiateRoutineClones(dayTemplateId, plannedDayId)
+
+    // Aucun clone : c'est exactement la perte silencieuse que le repointage
+    // d'attachement de `submitEditBlock` existe pour éviter.
+    expect(await db.tasks.where('plannedDayId').equals(plannedDayId).count()).toBe(0)
+  })
+
   it("après détachement, une nouvelle instanciation n'en tient plus compte (les clones déjà créés restent inchangés)", async () => {
     const dayTemplateId = await makeDayTemplate()
     const timeBlockId = await makeTimeBlock({ dayTemplateId })

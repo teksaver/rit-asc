@@ -1,5 +1,15 @@
 import { db } from '../db'
 
+// Message affiché quand l'utilisateur tente d'affecter manuellement une tâche
+// `isRoutine:true` à une journée ou à une plage (glisser-déposer ou sélecteur) :
+// l'action est refusée, une Routine ne quitte jamais le Dépôt (AD-9). Exporté
+// depuis ce service plutôt que dupliqué dans WeekView.jsx et TodayView.jsx :
+// les deux vues doivent dire exactement la même chose (précédent
+// `INVALID_FILE_MSG` de backupService.js). Ton bienveillant, jamais punitif :
+// on explique où l'attacher, on ne reproche rien.
+export const ROUTINE_STAYS_IN_DEPOT_MSG =
+  'Cette routine reste dans le Dépôt. Pour la planifier, attachez-la à une plage horaire d’une journée type depuis Configuration.'
+
 function cloneKey(sourceRoutineId, timeBlockId) {
   return `${sourceRoutineId}::${timeBlockId}`
 }

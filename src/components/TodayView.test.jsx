@@ -705,6 +705,9 @@ describe('TodayView', () => {
       const task = await db.tasks.get(taskId)
       expect(task).toMatchObject({ plannedDayId: '', timeBlockId: null })
       expect(await screen.findByText('Prendre médicaments')).toBeInTheDocument()
+      // Même formulation qu'en Vue Semaine : le refus s'explique, il n'est
+      // jamais silencieux (revue du 2026-08-13).
+      expect(await screen.findByText(/cette routine reste dans le dépôt/i)).toBeInTheDocument()
     })
 
     it('refuse l’assignation manuelle par glisser-déposer', async () => {
@@ -726,6 +729,63 @@ describe('TodayView', () => {
       await new Promise((resolve) => setTimeout(resolve, 0))
       const task = await db.tasks.get(taskId)
       expect(task).toMatchObject({ plannedDayId: '', timeBlockId: null })
+      expect(await screen.findByText(/cette routine reste dans le dépôt/i)).toBeInTheDocument()
+    })
+
+    it('ne propose JAMAIS une Routine dans « Que pourrais-je faire ? » (le seul résultat possible y serait un refus)', async () => {
+      await seedDayWithBlock()
+      await seedRoutineTask('Prendre médicaments')
+      // Témoin : une tâche ordinaire du Dépôt, elle DOIT être proposée. Sans
+      // elle, un panneau vide ne prouverait pas que c'est `isRoutine` qui filtre.
+      await db.tasks.add({
+        id: crypto.randomUUID(),
+        title: 'Tâche normale',
+        status: 'inbox',
+        createdAt: new Date().toISOString(),
+        categoryId: null,
+        priority: 'must',
+        plannedDayId: '',
+        timeBlockId: null,
+        checklist: [],
+        isRoutine: false,
+      })
+
+      render(<TodayView />)
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Que pourrais-je faire ?' }))
+
+      const suggestionsPanel = document.querySelector('.today-view__suggestions')
+      expect(await within(suggestionsPanel).findByText('Tâche normale')).toBeInTheDocument()
+      expect(within(suggestionsPanel).queryByText('Prendre médicaments')).not.toBeInTheDocument()
+    })
+
+    it('n’affiche AUCUN message de refus quand la tâche affectée n’est pas une Routine', async () => {
+      const { blockId } = await seedDayWithBlock()
+      const taskId = crypto.randomUUID()
+      await db.tasks.add({
+        id: taskId,
+        title: 'Tâche normale',
+        status: 'inbox',
+        createdAt: new Date().toISOString(),
+        categoryId: null,
+        priority: null,
+        plannedDayId: '',
+        timeBlockId: null,
+        checklist: [],
+        isRoutine: false,
+      })
+
+      render(<TodayView />)
+
+      const taskRow = (await screen.findByText('Tâche normale')).closest('.task-card')
+      fireEvent.change(within(taskRow).getByLabelText('Affecter à'), {
+        target: { value: blockId },
+      })
+
+      await waitFor(async () => {
+        expect(await db.tasks.get(taskId)).toMatchObject({ timeBlockId: blockId })
+      })
+      expect(screen.queryByText(/cette routine reste dans le dépôt/i)).not.toBeInTheDocument()
     })
   })
 })

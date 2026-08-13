@@ -7,6 +7,7 @@ import {
 } from './ConfigurationView'
 import { db, UNASSIGNED_PLANNED_DAY_ID } from '../db'
 import * as backupService from '../services/backupService'
+import { instantiateRoutineClones } from '../services/routines'
 
 describe('ConfigurationView', () => {
   beforeEach(async () => {
@@ -2580,7 +2581,11 @@ describe('ConfigurationView', () => {
       const blockRow = (await screen.findByText('09:00 – 10:00')).closest('.configuration-view__block')
 
       expect(await within(blockRow).findByText('Tâche supprimée')).toBeInTheDocument()
-      const detachButton = within(blockRow).getByRole('button', { name: /détacher la routine supprimée/i })
+      // Le libellé accessible reprend le texte visible (« Tâche supprimée »),
+      // pas une paraphrase, et reste suffixé par les horaires de la Plage.
+      const detachButton = within(blockRow).getByRole('button', {
+        name: 'Détacher la routine Tâche supprimée – 09:00 – 10:00',
+      })
 
       fireEvent.click(detachButton)
 
@@ -2626,6 +2631,289 @@ describe('ConfigurationView', () => {
       // `timeBlockId` vidé, `plannedDayId` conservé : le clone devient « Jour
       // entier » sur le même jour, jamais renvoyé au Dépôt ni supprimé.
       expect(await db.tasks.get(cloneId)).toMatchObject({ plannedDayId, timeBlockId: null })
+    })
+
+    describe('Correctifs de revue de code (2026-08-13, round 4)', () => {
+      async function seedSecondBlock(dayTemplateId) {
+        const blockId = crypto.randomUUID()
+        await db.timeBlocks.add({
+          id: blockId,
+          dayTemplateId,
+          categoryId: null,
+          startTime: '14:00',
+          endTime: '15:00',
+        })
+        return blockId
+      }
+
+      it('affiche le message d’erreur de routine DANS la Plage concernée et nulle part ailleurs', async () => {
+        const { dayTemplateId } = await seedTemplateWithBlock()
+        await seedSecondBlock(dayTemplateId)
+
+        render(<ConfigurationView />)
+        fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
+        const blockRowA = (await screen.findByText('09:00 – 10:00')).closest('.configuration-view__block')
+        const blockRowB = (await screen.findByText('14:00 – 15:00')).closest('.configuration-view__block')
+
+        // Attacher sans avoir choisi de routine, sur la Plage A uniquement.
+        fireEvent.click(within(blockRowA).getByRole('button', { name: 'Attacher' }))
+
+        expect(await within(blockRowA).findByText(/choisissez une routine/i)).toBeInTheDocument()
+        expect(within(blockRowB).queryByText(/choisissez une routine/i)).not.toBeInTheDocument()
+        // Une seule occurrence dans toute la vue : plus de bannière globale
+        // rendue après la liste des Plages.
+        expect(screen.getAllByText(/choisissez une routine/i)).toHaveLength(1)
+      })
+
+      it('déplace le message d’erreur vers la Plage où l’utilisateur agit ensuite', async () => {
+        const { dayTemplateId } = await seedTemplateWithBlock()
+        await seedSecondBlock(dayTemplateId)
+
+        render(<ConfigurationView />)
+        fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
+        const blockRowA = (await screen.findByText('09:00 – 10:00')).closest('.configuration-view__block')
+        const blockRowB = (await screen.findByText('14:00 – 15:00')).closest('.configuration-view__block')
+
+        fireEvent.click(within(blockRowA).getByRole('button', { name: 'Attacher' }))
+        await within(blockRowA).findByText(/choisissez une routine/i)
+
+        fireEvent.click(within(blockRowB).getByRole('button', { name: 'Attacher' }))
+
+        expect(await within(blockRowB).findByText(/choisissez une routine/i)).toBeInTheDocument()
+        expect(within(blockRowA).queryByText(/choisissez une routine/i)).not.toBeInTheDocument()
+      })
+
+      it('donne des aria-label de « Détacher » distincts à deux Plages portant la MÊME Routine', async () => {
+        const { dayTemplateId, blockId: blockIdA } = await seedTemplateWithBlock()
+        const blockIdB = await seedSecondBlock(dayTemplateId)
+        const routineTaskId = await seedRoutineTask('Prendre médicaments')
+        await db.templateRoutines.add({ id: crypto.randomUUID(), timeBlockId: blockIdA, taskId: routineTaskId })
+        await db.templateRoutines.add({ id: crypto.randomUUID(), timeBlockId: blockIdB, taskId: routineTaskId })
+
+        render(<ConfigurationView />)
+        fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
+
+        expect(
+          await screen.findByRole('button', {
+            name: 'Détacher la routine Prendre médicaments – 09:00 – 10:00',
+          }),
+        ).toBeInTheDocument()
+        expect(
+          screen.getByRole('button', {
+            name: 'Détacher la routine Prendre médicaments – 14:00 – 15:00',
+          }),
+        ).toBeInTheDocument()
+      })
+
+      it('un double clic sur « Attacher » n’écrit qu’une seule fois', async () => {
+        const { blockId } = await seedTemplateWithBlock()
+        const routineTaskId = await seedRoutineTask()
+
+        render(<ConfigurationView />)
+        fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
+        const blockRow = (await screen.findByText('09:00 – 10:00')).closest('.configuration-view__block')
+        fireEvent.change(within(blockRow).getByLabelText('Attacher une routine'), {
+          target: { value: routineTaskId },
+        })
+
+        const attachButton = within(blockRow).getByRole('button', { name: 'Attacher' })
+        fireEvent.click(attachButton)
+        fireEvent.click(attachButton)
+
+        await waitFor(async () => {
+          expect(await db.templateRoutines.count()).toBe(1)
+        })
+        // Toujours un seul attachement après stabilisation…
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        const templateRoutines = await db.templateRoutines.toArray()
+        expect(templateRoutines).toHaveLength(1)
+        expect(templateRoutines[0]).toMatchObject({ timeBlockId: blockId, taskId: routineTaskId })
+        // …et AUCUN message d'erreur : le second clic a été court-circuité par
+        // le verrou, il n'a pas atteint la transaction pour y être rejeté comme
+        // doublon.
+        expect(within(blockRow).queryByText(/déjà attachée/i)).not.toBeInTheDocument()
+      })
+    })
+
+    describe('Correctifs de revue de code (2026-08-13, round 4b)', () => {
+      it('les attachements de Routine SUIVENT l’édition des horaires de leur Plage (archive+clone de submitEditBlock)', async () => {
+        const { dayTemplateId, blockId } = await seedTemplateWithBlock()
+        const routineTaskId = await seedRoutineTask('Prendre médicaments')
+        const templateRoutineId = crypto.randomUUID()
+        await db.templateRoutines.add({ id: templateRoutineId, timeBlockId: blockId, taskId: routineTaskId })
+
+        render(<ConfigurationView />)
+        fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
+        await screen.findByText('09:00 – 10:00')
+
+        fireEvent.click(screen.getByRole('button', { name: 'Modifier la plage 09:00 – 10:00' }))
+        fireEvent.change(screen.getAllByLabelText('Début')[0], { target: { value: '11:00' } })
+        fireEvent.change(screen.getAllByLabelText('Fin')[0], { target: { value: '12:00' } })
+        fireEvent.submit(screen.getAllByLabelText('Fin')[0].closest('form'))
+
+        await waitFor(async () => {
+          expect(await db.timeBlocks.get(blockId)).toMatchObject({ archived: true })
+        })
+        const newBlock = (await db.timeBlocks.toArray()).find((block) => !block.archived)
+        // L'attachement pointe désormais la Plage ACTIVE, pas l'archivée : sans
+        // ce repointage il ne serait plus jamais lu ni rendu, donc perdu sans
+        // même un bouton « Détacher » pour le récupérer.
+        expect(await db.templateRoutines.get(templateRoutineId)).toMatchObject({
+          timeBlockId: newBlock.id,
+          taskId: routineTaskId,
+        })
+        // Et la Routine reste visible dans la Plage éditée, côté UI.
+        const editedRow = (await screen.findByText('11:00 – 12:00')).closest('.configuration-view__block')
+        expect(
+          await within(editedRow).findByText('Prendre médicaments', {
+            selector: '.configuration-view__routine-item span',
+          }),
+        ).toBeInTheDocument()
+        expect(dayTemplateId).toBeTruthy()
+      })
+
+      it('une Routine attachée continue d’instancier son clone après l’édition des horaires de sa Plage', async () => {
+        const { dayTemplateId, blockId } = await seedTemplateWithBlock()
+        const routineTaskId = await seedRoutineTask('Prendre médicaments')
+        await db.templateRoutines.add({ id: crypto.randomUUID(), timeBlockId: blockId, taskId: routineTaskId })
+
+        render(<ConfigurationView />)
+        fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
+        await screen.findByText('09:00 – 10:00')
+
+        fireEvent.click(screen.getByRole('button', { name: 'Modifier la plage 09:00 – 10:00' }))
+        fireEvent.change(screen.getAllByLabelText('Début')[0], { target: { value: '11:00' } })
+        fireEvent.change(screen.getAllByLabelText('Fin')[0], { target: { value: '12:00' } })
+        fireEvent.submit(screen.getAllByLabelText('Fin')[0].closest('form'))
+
+        await waitFor(async () => {
+          expect(await db.timeBlocks.get(blockId)).toMatchObject({ archived: true })
+        })
+
+        // Assignation du modèle à une date APRÈS l'édition : le clone doit
+        // toujours être instancié, sur la Plage aux nouveaux horaires.
+        const plannedDayId = crypto.randomUUID()
+        await db.plannedDays.add({ id: plannedDayId, date: '2026-08-14', dayTemplateId })
+        await instantiateRoutineClones(dayTemplateId, plannedDayId)
+
+        const newBlock = (await db.timeBlocks.toArray()).find((block) => !block.archived)
+        const clones = await db.tasks.where('plannedDayId').equals(plannedDayId).toArray()
+        expect(clones).toHaveLength(1)
+        expect(clones[0]).toMatchObject({
+          sourceRoutineId: routineTaskId,
+          timeBlockId: newBlock.id,
+          isRoutine: false,
+        })
+      })
+
+      // Met une attache en vol de façon contrôlée. L'écriture réelle est
+      // exécutée immédiatement (donc les macrotâches IndexedDB sont déjà
+      // consommées), puis la résolution rendue à `attachRoutine` est retenue
+      // jusqu'à `release()` : celle-ci ne coûte plus que des microtâches, ce qui
+      // rend le découpage verrou/rendu déterministe. Nécessaire parce que les
+      // deux gardes inline ne sont évalués QUE sur un rendu où
+      // `pendingRoutineActionIds` est déjà commité — ce que le test « double
+      // clic » plus haut ne fait pas, ses deux clics survenant avant tout
+      // re-rendu (il ne prouve donc que le verrou par ref d'`attachRoutine`).
+      function holdAttachWrite() {
+        const realTransaction = db.transaction.bind(db)
+        let release
+        const held = new Promise((resolve) => {
+          release = resolve
+        })
+        vi.spyOn(db, 'transaction').mockImplementation(async (mode, ...rest) => {
+          const isAttachTransaction = rest.includes(db.templateRoutines) && rest.includes(db.tasks)
+          if (!isAttachTransaction) return realTransaction(mode, ...rest)
+          const result = await realTransaction(mode, ...rest)
+          await held
+          return result
+        })
+        return () => release()
+      }
+
+      // Laisse filer les microtâches SANS laisser React commiter : son
+      // ordonnanceur passe par une macrotâche (MessageChannel), et `act` n'est
+      // pas déclenché ici — contrairement à `waitFor`.
+      async function flushMicrotasks() {
+        for (let i = 0; i < 20; i += 1) await Promise.resolve()
+      }
+
+      it('pendant une attache EN VOL, le <select> d’attache refuse de changer de valeur', async () => {
+        const { blockId } = await seedTemplateWithBlock()
+        const routineA = await seedRoutineTask('Prendre médicaments')
+        const routineB = await seedRoutineTask('Arroser les plantes')
+        const release = holdAttachWrite()
+
+        render(<ConfigurationView />)
+        fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
+        const blockRow = (await screen.findByText('09:00 – 10:00')).closest('.configuration-view__block')
+        const select = within(blockRow).getByLabelText('Attacher une routine')
+        const attachButton = within(blockRow).getByRole('button', { name: 'Attacher' })
+
+        fireEvent.change(select, { target: { value: routineA } })
+        fireEvent.click(attachButton)
+
+        // Le verrou scopé par id est commité : les deux contrôles l'annoncent,
+        // donc les gardes inline sont bien dans le circuit.
+        await waitFor(() => expect(attachButton).toHaveAttribute('aria-disabled', 'true'))
+        expect(select).toHaveAttribute('aria-disabled', 'true')
+
+        fireEvent.change(select, { target: { value: routineB } })
+        expect(select).toHaveValue(routineA)
+
+        release()
+        await waitFor(async () => {
+          expect(await db.templateRoutines.count()).toBe(1)
+        })
+        const templateRoutines = await db.templateRoutines.toArray()
+        expect(templateRoutines[0]).toMatchObject({ timeBlockId: blockId, taskId: routineA })
+      })
+
+      it('un clic sur « Attacher » encore annoncé verrouillé n’écrit pas, même après libération du verrou par ref', async () => {
+        // Fenêtre que le SEUL verrou par ref d'`attachRoutine` ne couvre pas :
+        // entre la fin de l'écriture (le `finally` libère le ref) et le commit
+        // React qui retire `aria-disabled`, le bouton est encore ANNONCÉ
+        // verrouillé alors que le ref ne l'est plus. Sans le garde inline, un
+        // clic dans cette fenêtre relance une attache avec la sélection périmée
+        // — rejetée comme doublon, donc visible par son message d'erreur.
+        await seedTemplateWithBlock()
+        const routineA = await seedRoutineTask('Prendre médicaments')
+        const release = holdAttachWrite()
+
+        render(<ConfigurationView />)
+        fireEvent.click(await screen.findByRole('button', { name: 'Télétravail' }))
+        const blockRow = (await screen.findByText('09:00 – 10:00')).closest('.configuration-view__block')
+        const select = within(blockRow).getByLabelText('Attacher une routine')
+        const attachButton = within(blockRow).getByRole('button', { name: 'Attacher' })
+
+        fireEvent.change(select, { target: { value: routineA } })
+        fireEvent.click(attachButton)
+        await waitFor(() => expect(attachButton).toHaveAttribute('aria-disabled', 'true'))
+
+        release()
+        await flushMicrotasks()
+
+        // Mise en scène auto-vérifiée : la ligne est écrite (le verrou par ref
+        // est donc libéré) mais le rendu annonce toujours le verrou. Si l'une de
+        // ces deux assertions tombe, c'est le test qui est invalide, pas le code.
+        expect(await db.templateRoutines.count()).toBe(1)
+        expect(attachButton).toHaveAttribute('aria-disabled', 'true')
+
+        // `dispatchEvent` brut, PAS `fireEvent.click` : ce dernier enveloppe le
+        // clic dans `act()`, qui vide la file de rendu AVANT de dispatcher — le
+        // gestionnaire appelé serait alors celui du rendu frais, et la fenêtre
+        // que ce test vise n'existerait plus. Un clic réel d'utilisateur, lui,
+        // n'attend pas React.
+        attachButton.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+
+        await waitFor(async () => {
+          expect(await db.templateRoutines.count()).toBe(1)
+        })
+        // Aucune 2ᵈ attache n'a atteint la transaction : ni doublon rejeté, ni
+        // aucun autre message d'erreur de routine dans cette Plage.
+        expect(within(blockRow).queryByText(/déjà attachée/i)).not.toBeInTheDocument()
+        expect(within(blockRow).queryByRole('alert')).not.toBeInTheDocument()
+      })
     })
   })
 })

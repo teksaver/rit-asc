@@ -158,7 +158,12 @@ export function ConfigurationView() {
   const [routineSelections, setRoutineSelections] = useState({})
   const [pendingRoutineActionIds, setPendingRoutineActionIds] = useState(() => new Set())
   const pendingRoutineActionIdsRef = useRef(new Set())
-  const [routineErrorMsg, setRoutineErrorMsg] = useState('')
+  // UN SEUL état d'erreur pour toutes les Plages (pas une Map par bloc, cf.
+  // spec-6-2 « Tension assumée » du round 4), mais il porte le `timeBlockId`
+  // concerné : `{ text, timeBlockId }`. C'est ce qui permet de rendre la
+  // bannière DANS la Plage où l'utilisateur a agi, et nulle part ailleurs —
+  // un message rendu après la liste entière était trop loin de son origine.
+  const [routineError, setRoutineError] = useState(null)
   // Dialogue de confirmation partagé par les deux suppressions destructives
   // (modèle ou plage), sur le modèle de `restoreDialogRef` plus bas. Le focus
   // est restitué au déclencheur à la fermeture, comme `assignDialogRef` dans
@@ -337,7 +342,9 @@ export function ConfigurationView() {
     // modèle sans réinitialiser laisserait une sélection de routine ou un
     // message d'erreur porter sur des Plages qui ne sont plus affichées.
     setRoutineSelections({})
-    setRoutineErrorMsg('')
+    // Remet à zéro le texte ET l'id de bloc qui l'accompagne : conservé, il
+    // désignerait une Plage qui n'est plus affichée.
+    setRoutineError(null)
   }
 
   const createDayTemplate = async (event) => {
@@ -675,7 +682,15 @@ export function ConfigurationView() {
       // `timeBlocks` n'a pas d'index unique (contrairement à `dayTemplates`) :
       // aucune vérification de doublon n'est nécessaire ici, seul le
       // chevauchement (déjà vérifié ci-dessus) importe.
-      await db.transaction('rw', db.timeBlocks, db.tasks, async () => {
+      //
+      // `db.templateRoutines` fait partie de la transaction depuis la Story 6.2
+      // (revue du 2026-08-13) : c'est ici le SEUL site du code qui migre des
+      // références d'un ancien id de plage vers un nouveau, donc le seul qui
+      // doive faire suivre les attachements de Routine. Sans lui, éditer les
+      // horaires d'une Plage laissait ses attachements sur le bloc archivé —
+      // plus jamais lus par `instantiateRoutineClones` (filtre `!archived`) ni
+      // rendus dans l'UI, donc irrécupérables même à la main.
+      await db.transaction('rw', db.timeBlocks, db.tasks, db.templateRoutines, async () => {
         // Relecture DEPUIS L'INTÉRIEUR de la transaction. Plus aucune écriture
         // ne repointe `timeBlocks.dayTemplateId` depuis que le renommage mute
         // la ligne en place (cf. `submitRenameTemplate`), donc cette valeur ne
@@ -699,6 +714,18 @@ export function ConfigurationView() {
           .where('timeBlockId')
           .equals(blockId)
           .and((task) => task.status !== 'completed')
+          .modify({ timeBlockId: newBlockId })
+        // Les attachements de Routine suivent la Plage éditée, exactement comme
+        // les tâches non terminées ci-dessus — et TOUS, sans filtre : un
+        // attachement vit sur le modèle, pas sur une date, il n'a donc pas
+        // d'équivalent de l'exception « déjà terminée » qui fige un historique.
+        // À ne pas confondre avec `performArchiveTimeBlock` (SUPPRESSION d'une
+        // Plage), qui laisse délibérément ses attachements en place sans les
+        // purger (comportement épinglé, cf. spec-6-2 Design Notes) : ici
+        // l'utilisateur n'a rien supprimé, il a seulement corrigé des horaires.
+        await db.templateRoutines
+          .where('timeBlockId')
+          .equals(blockId)
           .modify({ timeBlockId: newBlockId })
       })
       if (isMountedRef.current) {
@@ -856,13 +883,13 @@ export function ConfigurationView() {
     if (pendingRoutineActionIdsRef.current.has(pendingKey)) return
     const taskId = routineSelections[timeBlockId]
     if (!taskId) {
-      setRoutineErrorMsg('Choisissez une routine avant de l’attacher.')
+      setRoutineError({ text: 'Choisissez une routine avant de l’attacher.', timeBlockId })
       return
     }
 
     pendingRoutineActionIdsRef.current.add(pendingKey)
     setPendingRoutineActionIds(new Set(pendingRoutineActionIdsRef.current))
-    setRoutineErrorMsg('')
+    setRoutineError(null)
     try {
       await db.transaction('rw', db.templateRoutines, db.tasks, async () => {
         const liveTask = await db.tasks.get(taskId)
@@ -880,10 +907,12 @@ export function ConfigurationView() {
       }
     } catch (err) {
       if (err instanceof DuplicateRoutineAttachmentError || err instanceof NotARoutineError) {
-        if (isMountedRef.current) setRoutineErrorMsg(err.message)
+        if (isMountedRef.current) setRoutineError({ text: err.message, timeBlockId })
       } else {
         console.error(err)
-        if (isMountedRef.current) setRoutineErrorMsg("Impossible d'attacher cette routine.")
+        if (isMountedRef.current) {
+          setRoutineError({ text: "Impossible d'attacher cette routine.", timeBlockId })
+        }
       }
     } finally {
       pendingRoutineActionIdsRef.current.delete(pendingKey)
@@ -895,16 +924,21 @@ export function ConfigurationView() {
   // passées ou futures (spec-6-2, matrice I/O « Détachement ») : ce n'est
   // qu'une ligne `templateRoutines` en moins, plus aucune instanciation future
   // pour cette Plage.
-  const detachRoutine = async (templateRoutineId) => {
+  // `timeBlockId` n'est pas utilisé par l'écriture (l'id du `templateRoutine`
+  // suffit) : il ne sert qu'à situer un éventuel message d'erreur dans la Plage
+  // où l'utilisateur a cliqué — cf. `routineError`.
+  const detachRoutine = async (templateRoutineId, timeBlockId) => {
     if (pendingRoutineActionIdsRef.current.has(templateRoutineId)) return
     pendingRoutineActionIdsRef.current.add(templateRoutineId)
     setPendingRoutineActionIds(new Set(pendingRoutineActionIdsRef.current))
-    setRoutineErrorMsg('')
+    setRoutineError(null)
     try {
       await db.templateRoutines.delete(templateRoutineId)
     } catch (err) {
       console.error(err)
-      if (isMountedRef.current) setRoutineErrorMsg('Impossible de détacher cette routine.')
+      if (isMountedRef.current) {
+        setRoutineError({ text: 'Impossible de détacher cette routine.', timeBlockId })
+      }
     } finally {
       pendingRoutineActionIdsRef.current.delete(templateRoutineId)
       if (isMountedRef.current) setPendingRoutineActionIds(new Set(pendingRoutineActionIdsRef.current))
@@ -1150,6 +1184,12 @@ export function ConfigurationView() {
               const category = categoriesMap[block.categoryId]
               const isEditingBlock = editingBlockId === block.id
               const isBlockPending = pendingBlockActionIds.has(block.id)
+              const isAttachPending = pendingRoutineActionIds.has(`attach:${block.id}`)
+              // Horaires de la Plage, réutilisés à la fois pour désambiguïser
+              // les `aria-label` de « Détacher » (deux Plages peuvent porter la
+              // MÊME Routine, donc produire deux libellés identiques) et pour
+              // situer l'erreur de routine.
+              const blockTimeLabel = `${block.startTime} – ${block.endTime}`
               return (
                 <li
                   key={block.id}
@@ -1286,13 +1326,20 @@ export function ConfigurationView() {
                                   <button
                                     type="button"
                                     className="configuration-view__item-action"
+                                    // Suffixé par les horaires de la Plage, sur
+                                    // le modèle de « Supprimer la plage » :
+                                    // sans lui, la même Routine attachée à deux
+                                    // Plages produit deux boutons au libellé
+                                    // strictement identique. Le cas orphelin
+                                    // reprend le texte visible (« Tâche
+                                    // supprimée »), pas une paraphrase.
                                     aria-label={`Détacher la routine ${
-                                      routineTask ? routineTask.title : 'supprimée'
-                                    }`}
+                                      routineTask ? routineTask.title : 'Tâche supprimée'
+                                    } – ${blockTimeLabel}`}
                                     aria-disabled={isRoutinePending ? 'true' : undefined}
                                     onClick={() => {
                                       if (isRoutinePending) return
-                                      detachRoutine(templateRoutine.id)
+                                      detachRoutine(templateRoutine.id, block.id)
                                     }}
                                   >
                                     Détacher
@@ -1305,17 +1352,25 @@ export function ConfigurationView() {
                         <div className="configuration-view__routine-attach">
                           <label className="configuration-view__field">
                             Attacher une routine
+                            {/* `aria-disabled` sans `disabled`, comme tous les
+                                verrous scopés par id de ce fichier : un
+                                contrôle réellement désactivé perd le focus
+                                clavier au commit (cf. WeekView.jsx). C'est donc
+                                le garde inline `if (isAttachPending) return`
+                                qui porte le refus, comme sur les 7 autres
+                                contrôles `aria-disabled` cliquables du
+                                fichier. */}
                             <select
                               value={routineSelections[block.id] ?? ''}
-                              aria-disabled={
-                                pendingRoutineActionIds.has(`attach:${block.id}`) ? 'true' : undefined
-                              }
-                              onChange={(event) =>
+                              aria-disabled={isAttachPending ? 'true' : undefined}
+                              onChange={(event) => {
+                                if (isAttachPending) return
+                                const value = event.target.value
                                 setRoutineSelections((current) => ({
                                   ...current,
-                                  [block.id]: event.target.value,
+                                  [block.id]: value,
                                 }))
-                              }
+                              }}
                             >
                               <option value="">Choisir…</option>
                               {routineTasks.map((task) => (
@@ -1328,14 +1383,21 @@ export function ConfigurationView() {
                           <button
                             type="button"
                             className="configuration-view__submit"
-                            aria-disabled={
-                              pendingRoutineActionIds.has(`attach:${block.id}`) ? 'true' : undefined
-                            }
-                            onClick={() => attachRoutine(block.id)}
+                            aria-disabled={isAttachPending ? 'true' : undefined}
+                            onClick={() => {
+                              if (isAttachPending) return
+                              attachRoutine(block.id)
+                            }}
                           >
                             Attacher
                           </button>
                         </div>
+
+                        {routineError?.timeBlockId === block.id && (
+                          <div className="configuration-view__error" role="alert">
+                            {routineError.text}
+                          </div>
+                        )}
                       </div>
                     </>
                   )}
@@ -1343,12 +1405,6 @@ export function ConfigurationView() {
               )
             })}
           </ul>
-
-          {routineErrorMsg && (
-            <div className="configuration-view__error" role="alert">
-              {routineErrorMsg}
-            </div>
-          )}
 
           {blockErrorMsg && (
             <div className="configuration-view__error" role="alert">

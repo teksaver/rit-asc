@@ -99,7 +99,7 @@ development_status:
   # ── Epic 6 : Le Moteur de Routines et Journées Types (Issue #7) ─────────────
   epic-6: in-progress          # corrigé le 2026-08-10 : transition backlog→in-progress manquée à la création du fichier de story 6-1
   6-1-gestion-complete-des-journees-types: done   # clôturée le 2026-08-12 après revue adversariale à froid
-  6-2-attacher-une-routine-a-une-journee-type: review   # ex-6.3, redéfinie le 2026-07-28, modifiée le 2026-08-12 (fin de disparition silencieuse) ; implémentée et revue le 2026-08-12 (3 rounds adversariaux, 1 décision produit humaine) ; findings de revue de code appliqués le 2026-08-13 (rounds 4 et 4b : 8 correctifs dont 1 perte silencieuse d'attachements sur édition de Plage, 13 findings différés), 369/369 tests, oxlint clean — reste la relecture humaine, dont 1 écart de procédure à arbitrer (bad_spec corrigé sans revert)
+  6-2-attacher-une-routine-a-une-journee-type: done   # ex-6.3, redéfinie le 2026-07-28, modifiée le 2026-08-12 (fin de disparition silencieuse) ; implémentée et revue le 2026-08-12 (3 rounds adversariaux, 1 décision produit humaine) ; findings de revue de code appliqués le 2026-08-13 (rounds 4 et 4b : 8 correctifs dont 1 perte silencieuse d'attachements sur édition de Plage, 13 findings différés), 369/369 tests, oxlint clean — validée manuellement et clôturée le 2026-08-13
   6-3-grille-24h-et-taches-journee-entiere: backlog # ajoutée le 2026-08-12 suite à Issue #11
   epic-6-retrospective: optional
 
